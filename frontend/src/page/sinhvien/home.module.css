@@ -1,21 +1,21 @@
 .page {
-  --bg: #f8fafc;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-hover: #eff6ff;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --text-faint: #64748b;
+  --surface-hover: #eef3fb;
+  --border: #dbe3ef;
+  --text: #172033;
+  --text-muted: #62708a;
+  --text-faint: #8b98ad;
   --accent: #2563eb;
-  --accent-soft: #eff6ff;
-  --success: #15803d;
-  --success-soft: #dcfce7;
+  --accent-soft: #e7efff;
+  --success: #22c55e;
+  --success-soft: #e8f8ef;
 
   display: flex;
   flex-direction: column;
   min-height: 100vh;
   background: var(--bg);
-  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-family: ligatures;
   color: var(--text);
 }
 
@@ -297,19 +297,17 @@
 }
 
 .tab {
-  border: 1px solid var(--border);
-  background: #f1f5f9;
-  color: #334155;
+  border: none;
+  background: #b8c0c5;
+  color: var(--text-muted);
   padding: 8px 14px;
   border-radius: 8px;
   font-size: 13px;
-  font-weight: 500;
   cursor: pointer;
 }
 
 .tabActive {
   background: var(--accent);
-  border-color: var(--accent);
   color: #fff;
 }
 
@@ -323,20 +321,12 @@
 .classCard {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 12px;
-  padding: 14px 16px;
-  margin-bottom: 10px;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.classCard:hover {
-  border-color: #93c5fd;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+  padding: 14px;
+  margin-bottom: 8px;
+  background: #2961fa;
+  border: 1px solid #2563eb;
+  border-radius: 10px;
 }
 
 .classCard:last-child {
@@ -357,29 +347,28 @@
 
 .classInfo {
   flex: 1;
-  min-width: 180px;
 }
 
 .classTitle {
-  font-weight: 700;
-  font-size: 14.5px;
+  font-weight: bold;
+  font-size: 14px;
   color: var(--text);
 }
 
 .classInstructor {
   font-size: 13px;
-  color: var(--text-muted);
+  color: #ffffff;
 }
 
 .classMeta {
   font-size: 12px;
-  color: var(--text-faint);
+  color: #ffffff;
 }
 
 .statusOngoing,
 .statusUpcoming {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: bold;
   padding: 4px 10px;
   border-radius: 999px;
 }
@@ -390,8 +379,8 @@
 }
 
 .statusUpcoming {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .joinScreen {
@@ -673,23 +662,15 @@
 
 .noticeText {
   margin-top: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #fef3c7;
-  color: #92400e;
   font-size: 13px;
-  font-weight: 500;
+  color: #fbbf24;
   text-align: center;
 }
 
 .errorText {
   margin-top: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #fee2e2;
-  color: #b91c1c;
   font-size: 13px;
-  font-weight: 500;
+  color: #fca5a5;
   text-align: center;
 }
 
@@ -704,10 +685,6 @@
   cursor: pointer;
 }
 
-.joinClassBtn:hover {
-  background: #1d4ed8;
-}
-
 .userLabel {
   font-size: 12px;
   font-weight: 600;
@@ -718,14 +695,33 @@
   white-space: nowrap;
 }
 
-@media (max-width: 768px) {
-  .body {
-    flex-direction: column;
+@media (max-width: 900px) {
+  .userLabel {
+    display: none;
   }
-  .sidebar {
-    width: 100%;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding: 12px 16px;
+}
+
+@media (max-width: 680px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .topbarActions {
+    gap: 6px;
+  }
+
+  .logoText {
+    font-size: 0;
+  }
+
+  .logoText img {
+    width: 40px;
+    height: 40px;
+  }
+
+  .logoutBtn {
+    padding: 0 10px;
+    font-size: 12px;
   }
 }

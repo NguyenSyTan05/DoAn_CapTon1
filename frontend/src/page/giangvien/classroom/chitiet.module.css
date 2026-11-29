@@ -64,7 +64,7 @@
 
 .badgeUpcoming {
   background: #fef3c7;
-  color: #92400e;
+  color: #d97706;
   font-size: 12px;
   font-weight: 600;
   padding: 4px 8px;
@@ -73,7 +73,7 @@
 
 .badgeLive {
   background: #dcfce7;
-  color: #15803d;
+  color: #16a34a;
   font-size: 12px;
   font-weight: 600;
   padding: 4px 8px;
@@ -466,6 +466,59 @@
   font-size: 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.materialDetailsSummary {
+  color: #2563eb;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.summaryCard {
+  margin-top: 16px;
+}
+
+.summaryList {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.summaryItem {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  color: #334155;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.summaryItem h3,
+.summaryItem h4 {
+  margin: 0 0 8px;
+  color: #0f172a;
+}
+
+.summaryItem section {
+  margin-top: 16px;
+}
+
+.summaryItem dl,
+.summaryItem ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.summaryItem dt {
+  font-weight: 600;
+}
+
+.summaryItem dd {
+  margin-left: 12px;
 }
 
 .slidePreviewImage,

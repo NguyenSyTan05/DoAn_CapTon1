@@ -1,5 +1,5 @@
 """Các API mở rộng hoàn thiện luồng nghiệp vụ Phần 1 cho ClassBridge:
-1. Danh sách phiên học phục vụ xem Tóm tắt bài giảng & Heatmap (`GET /auth/summaries/sessions`)
+1. Xem & tải Bài giảng đã lưu của phiên học (`GET /auth/sessions/<id>/materials...`)
 2. Sinh viên xem & trả lời Câu hỏi nhanh / Poll / Quiz (`GET/POST /auth/student/sessions/<id>/quick-questions...`)
 3. Sinh viên & Giảng viên gửi Đánh giá sau buổi học (`GET/POST /auth/sessions/<id>/feedback`)
 4. Giảng viên xem & cập nhật Hồ sơ cá nhân (`GET/PATCH /auth/lecturer/profile`)
@@ -10,10 +10,12 @@ Mọi endpoint đều kiểm tra JWT, vai trò và tư cách thành viên lớp 
 from __future__ import annotations
 
 import base64
+from io import BytesIO
 import json
+from pathlib import PurePath
 from uuid import UUID
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, redirect, request, send_file
 from flask_jwt_extended import get_jwt, get_jwt_identity, jwt_required
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -69,136 +71,154 @@ def _active_student_by_email(email: str):
 
 
 # =====================================================================
-# 1. Danh sách phiên học cho trang Tóm tắt bài giảng & Q&A Hub
+# 1. Xem & tải Bài giảng đã lưu của phiên học (Giảng viên / Sinh viên lớp)
 # =====================================================================
-@session_features_bp.route("/summaries/sessions", methods=["GET"])
-@jwt_required()
-def list_summary_sessions():
+def _can_access_session_materials(session_id: str):
+    """Trả về class_id nếu user hiện tại là GV sở hữu hoặc SV ACTIVE của lớp, ngược lại None."""
     role = get_jwt().get("role")
     email = get_jwt_identity()
     if not isinstance(email, str) or not email:
-        return jsonify({"message": "Phiên đăng nhập không hợp lệ."}), 401
+        return None
+    if role == LECTURER_ROLE:
+        lecturer = _active_lecturer_by_email(email)
+        if not lecturer:
+            return None
+        return db.session.execute(
+            text(
+                """
+                SELECT c.class_id::text
+                FROM sessions s
+                JOIN classes c ON c.class_id = s.class_id
+                WHERE s.session_id = CAST(:session_id AS uuid)
+                  AND c.lecturer_id = CAST(:lecturer_id AS uuid)
+                  AND c.status = 'ACTIVE'
+                """
+            ),
+            {"session_id": session_id, "lecturer_id": lecturer["id"]},
+        ).scalar_one_or_none()
+    if role in STUDENT_ROLES:
+        student = _active_student_by_email(email)
+        if not student:
+            return None
+        return db.session.execute(
+            text(
+                """
+                SELECT c.class_id::text
+                FROM sessions s
+                JOIN classes c ON c.class_id = s.class_id
+                JOIN class_members cm ON cm.class_id = c.class_id
+                WHERE s.session_id = CAST(:session_id AS uuid)
+                  AND cm.student_id = CAST(:student_id AS uuid)
+                  AND upper(cm.status) = 'ACTIVE'
+                  AND c.status = 'ACTIVE'
+                """
+            ),
+            {"session_id": session_id, "student_id": student["id"]},
+        ).scalar_one_or_none()
+    return None
 
+
+@session_features_bp.route("/sessions/<session_id>/materials", methods=["GET"])
+@jwt_required()
+def list_session_lecture_materials(session_id: str):
+    normalized = _parse_uuid(session_id)
+    if not normalized:
+        return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
     try:
-        if role == LECTURER_ROLE:
-            lecturer = db.session.execute(
-                text(
-                    "SELECT lecturer_id::text AS id, full_name FROM lecturers "
-                    "WHERE lower(email) = lower(:email) AND is_active = TRUE"
-                ),
-                {"email": email},
-            ).mappings().first()
-            if not lecturer:
-                return jsonify({"message": LECTURER_REQUIRED_MESSAGE, "code": "role_forbidden"}), 403
-
-            rows = db.session.execute(
-                text(
-                    """
-                    SELECT
-                        s.session_id::text AS id,
-                        s.session_title AS title,
-                        upper(s.status) AS status,
-                        s.started_at AS "startedAt",
-                        s.ended_at AS "endedAt",
-                        c.class_code AS "classCode",
-                        c.class_name AS "className"
-                    FROM sessions s
-                    JOIN classes c ON c.class_id = s.class_id
-                    WHERE c.lecturer_id = CAST(:lecturer_id AS uuid)
-                      AND c.status = 'ACTIVE'
-                      AND upper(s.status) IN ('LIVE', 'ENDED', 'SCHEDULED')
-                    ORDER BY
-                        CASE upper(s.status)
-                            WHEN 'LIVE' THEN 0
-                            WHEN 'ENDED' THEN 1
-                            ELSE 2
-                        END,
-                        s.started_at DESC
-                    LIMIT 50
-                    """
-                ),
-                {"lecturer_id": lecturer["id"]},
-            ).mappings().all()
-
-            return jsonify(
-                {
-                    "sessions": [
-                        {
-                            "id": r["id"],
-                            "title": r["title"],
-                            "status": r["status"],
-                            "startedAt": _iso(r["startedAt"]),
-                            "endedAt": _iso(r["endedAt"]),
-                            "classCode": r["classCode"],
-                            "className": r["className"],
-                            "lecturerName": lecturer["full_name"],
-                        }
-                        for r in rows
-                    ]
-                }
-            )
-
-        if role in STUDENT_ROLES:
-            student = _active_student_by_email(email)
-            if not student:
-                return jsonify({"message": "Chỉ sinh viên đang hoạt động mới truy cập được.", "code": "role_forbidden"}), 403
-
-            rows = db.session.execute(
-                text(
-                    """
-                    SELECT
-                        s.session_id::text AS id,
-                        s.session_title AS title,
-                        upper(s.status) AS status,
-                        s.started_at AS "startedAt",
-                        s.ended_at AS "endedAt",
-                        c.class_code AS "classCode",
-                        c.class_name AS "className",
-                        l.full_name AS "lecturerName"
-                    FROM sessions s
-                    JOIN classes c ON c.class_id = s.class_id
-                    JOIN lecturers l ON l.lecturer_id = c.lecturer_id
-                    JOIN class_members cm ON cm.class_id = c.class_id
-                    WHERE cm.student_id = CAST(:student_id AS uuid)
-                      AND upper(cm.status) = 'ACTIVE'
-                      AND c.status = 'ACTIVE'
-                      AND upper(s.status) IN ('LIVE', 'ENDED', 'SCHEDULED')
-                    ORDER BY
-                        CASE upper(s.status)
-                            WHEN 'LIVE' THEN 0
-                            WHEN 'ENDED' THEN 1
-                            ELSE 2
-                        END,
-                        s.started_at DESC
-                    LIMIT 50
-                    """
-                ),
-                {"student_id": student["id"]},
-            ).mappings().all()
-
-            return jsonify(
-                {
-                    "sessions": [
-                        {
-                            "id": r["id"],
-                            "title": r["title"],
-                            "status": r["status"],
-                            "startedAt": _iso(r["startedAt"]),
-                            "endedAt": _iso(r["endedAt"]),
-                            "classCode": r["classCode"],
-                            "className": r["className"],
-                            "lecturerName": r["lecturerName"],
-                        }
-                        for r in rows
-                    ]
-                }
-            )
-
-        return jsonify({"message": "Vai trò hiện tại không hỗ trợ danh sách này.", "code": "role_forbidden"}), 403
+        class_id = _can_access_session_materials(normalized)
+        if not class_id:
+            return jsonify({"message": "Bạn không có quyền xem bài giảng của phiên học này."}), 403
+        rows = db.session.execute(
+            text(
+                """
+                SELECT
+                    lf.file_id::text AS "fileId",
+                    COALESCE(lf.original_file_name, lf.file_name) AS "fileName",
+                    lower(COALESCE(lf.file_extension, '')) AS extension,
+                    lf.file_size_bytes AS "fileSize",
+                    lf.storage_type AS "storageType",
+                    lf.file_url AS "fileUrl",
+                    lf.uploaded_at AS "uploadedAt",
+                    CASE WHEN lf.session_id IS NOT NULL THEN 'session' ELSE 'class' END AS scope
+                FROM lecture_files lf
+                WHERE (lf.session_id = CAST(:session_id AS uuid) OR (lf.session_id IS NULL AND lf.class_id = CAST(:class_id AS uuid)))
+                  AND lf.file_category IN ('LECTURE', 'SLIDE')
+                ORDER BY (lf.session_id IS NOT NULL) DESC, lf.uploaded_at DESC
+                LIMIT 30
+                """
+            ),
+            {"session_id": normalized, "class_id": class_id},
+        ).mappings().all()
+        return jsonify(
+            {
+                "materials": [
+                    {
+                        "fileId": r["fileId"],
+                        "fileName": r["fileName"],
+                        "extension": (r["extension"] or "").lstrip("."),
+                        "fileSize": int(r["fileSize"] or 0),
+                        "scope": r["scope"],
+                        "uploadedAt": _iso(r["uploadedAt"]),
+                        "downloadUrl": (
+                            r["fileUrl"]
+                            if r["storageType"] == "URL" and r["fileUrl"]
+                            else f"/auth/sessions/{normalized}/materials/{r['fileId']}/download"
+                        ),
+                    }
+                    for r in rows
+                ]
+            }
+        )
     except SQLAlchemyError:
         db.session.rollback()
-        current_app.logger.exception("Failed to list summary sessions")
-        return jsonify({"message": "Không thể tải danh sách phiên học."}), 500
+        current_app.logger.exception("Failed to list session lecture materials")
+        return jsonify({"message": "Không thể tải danh sách bài giảng."}), 500
+
+
+@session_features_bp.route("/sessions/<session_id>/materials/<file_id>/download", methods=["GET"])
+@jwt_required()
+def download_session_lecture_material(session_id: str, file_id: str):
+    normalized_session = _parse_uuid(session_id)
+    normalized_file = _parse_uuid(file_id)
+    if not normalized_session or not normalized_file:
+        return jsonify({"message": "Mã không hợp lệ."}), 400
+    try:
+        class_id = _can_access_session_materials(normalized_session)
+        if not class_id:
+            return jsonify({"message": "Bạn không có quyền tải bài giảng này."}), 403
+        row = db.session.execute(
+            text(
+                """
+                SELECT
+                    lf.file_data,
+                    lf.file_url,
+                    lf.storage_type,
+                    COALESCE(lf.mime_type, 'application/octet-stream') AS mime_type,
+                    COALESCE(lf.original_file_name, lf.file_name) AS file_name
+                FROM lecture_files lf
+                WHERE lf.file_id = CAST(:file_id AS uuid)
+                  AND (lf.session_id = CAST(:session_id AS uuid) OR lf.class_id = CAST(:class_id AS uuid))
+                  AND lf.file_category IN ('LECTURE', 'SLIDE')
+                """
+            ),
+            {"file_id": normalized_file, "session_id": normalized_session, "class_id": class_id},
+        ).mappings().first()
+        if not row:
+            return jsonify({"message": "Không tìm thấy bài giảng."}), 404
+        if row["storage_type"] == "URL" and row["file_url"]:
+            return redirect(row["file_url"])
+        response = send_file(
+            BytesIO(bytes(row["file_data"])),
+            mimetype=row["mime_type"],
+            as_attachment=True,
+            download_name=PurePath(row["file_name"]).name,
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Failed to download session lecture material")
+        return jsonify({"message": "Không thể tải bài giảng."}), 500
 
 
 # =====================================================================

@@ -374,12 +374,6 @@ export default function AIClassroomPage() {
               Câu hỏi bạn gửi là ẩn danh và được gom nhóm cho giảng viên.
             </span>
           <div style={{ display: 'flex', gap: 10 }}>
-            <Link
-              href={sessionId ? `/summary?session=${encodeURIComponent(sessionId)}` : '/summary'}
-              style={{ background: '#0f766e', color: '#fff', borderRadius: 8, padding: '8px 14px', fontWeight: 600, fontSize: 13, textDecoration: 'none' }}
-            >
-              Tóm tắt bài giảng
-            </Link>
             <button
               onClick={() => router.push('/sinhvien')}
               style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 18px', fontWeight: 600, cursor: 'pointer' }}
@@ -414,22 +408,6 @@ export default function AIClassroomPage() {
             <option value="vi">Tiếng Việt</option>
             <option value="en">English</option>
           </select>
-          <Link
-            href={sessionId ? `/giangvien/summary?session=${encodeURIComponent(sessionId)}` : "/giangvien/summary"}
-            target="_blank"
-            style={{
-              background: '#0f766e',
-              color: '#fff',
-              padding: '8px 12px',
-              borderRadius: '6px',
-              textDecoration: 'none',
-              fontSize: '13px',
-              fontWeight: 600,
-              whiteSpace: 'nowrap'
-            }}
-          >
-            Tóm tắt & Heatmap ↗
-          </Link>
           <Link
             href={dashboardHref}
             target="_blank"

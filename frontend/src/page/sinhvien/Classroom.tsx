@@ -77,6 +77,16 @@ interface QuickQuestionItem {
   } | null;
 }
 
+interface SessionMaterial {
+  fileId: string;
+  fileName: string;
+  extension: string;
+  fileSize: number;
+  scope: "session" | "class";
+  uploadedAt: string | null;
+  downloadUrl: string;
+}
+
 export default function StudentClassroom() {
   const { sessionId } = useParams<{ sessionId?: string }>();
   const router = useRouter();
@@ -93,12 +103,48 @@ export default function StudentClassroom() {
   const [quickQuestions, setQuickQuestions] = useState<QuickQuestionItem[]>([]);
   const [quizDrafts, setQuizDrafts] = useState<Record<string, any>>({});
   const [submittingQuizId, setSubmittingQuizId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"transcript" | "qa" | "quiz" | "chatbot">("transcript");
+  const [viewMode, setViewMode] = useState<"transcript" | "qa" | "quiz" | "chatbot" | "materials">("transcript");
+  const [materials, setMaterials] = useState<SessionMaterial[]>([]);
+  const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [ragTurns, setRagTurns] = useState<RagTurn[]>([]);
   const [ragInput, setRagInput] = useState("");
   const [askingRag, setAskingRag] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const loadMaterials = useCallback(async () => {
+    if (!sessionId) return;
+    try {
+      const list = await studentService.getSessionMaterials(sessionId);
+      setMaterials(list);
+    } catch {
+      /* bỏ qua nếu chưa có bài giảng */
+    }
+  }, [sessionId]);
+
+  const handleDownloadMaterial = async (item: SessionMaterial) => {
+    if (!sessionId) return;
+    if (/^https?:\/\//i.test(item.downloadUrl)) {
+      window.open(item.downloadUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setDownloadingFileId(item.fileId);
+    try {
+      const blob = await studentService.downloadSessionMaterial(sessionId, item.fileId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.fileName || "bai-giang";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      /* ignore download error */
+    } finally {
+      setDownloadingFileId(null);
+    }
+  };
 
   const loadQuickQuestions = useCallback(async () => {
     if (!sessionId) return;
@@ -138,6 +184,7 @@ export default function StudentClassroom() {
         const session: SessionInfo = await studentService.getSession(sessionId);
         if (cancelled) return;
         setInfo(session);
+        void loadMaterials();
         if (session.status === "LIVE") {
           await studentService.joinSession(sessionId);
           joinedRef.current = true;
@@ -193,7 +240,7 @@ export default function StudentClassroom() {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [sessionId, info?.status, loadQuickQuestions]);
+  }, [sessionId, info?.status, loadMaterials, loadQuickQuestions]);
 
   // WebSocket Q&A có auto-reconnect
   useEffect(() => {
@@ -446,14 +493,6 @@ export default function StudentClassroom() {
       <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", gap: 16, alignItems: "center", justifyContent: "center", background: "#0b1120", color: "#fca5a5", padding: 24, textAlign: "center" }}>
         <p>{loadError}</p>
         <div style={{ display: "flex", gap: 10 }}>
-          {sessionId && (
-            <button
-              onClick={() => router.push(`/summary?session=${encodeURIComponent(sessionId)}`)}
-              style={{ background: "#0f766e", color: "#fff", border: "none", borderRadius: 6, padding: "10px 16px", fontWeight: 600, cursor: "pointer" }}
-            >
-              Xem Tóm tắt bài giảng
-            </button>
-          )}
           <button
             onClick={() => router.push("/sinhvien")}
             style={{ background: "#2563eb", color: "#fff", border: "none", borderRadius: 6, padding: "10px 18px", fontWeight: 600, cursor: "pointer" }}
@@ -508,10 +547,13 @@ export default function StudentClassroom() {
           {sessionId && (
             <>
               <button
-                onClick={() => router.push(`/summary?session=${encodeURIComponent(sessionId)}`)}
+                onClick={() => {
+                  setViewMode("materials");
+                  void loadMaterials();
+                }}
                 style={{ background: "transparent", border: "1px solid #475569", color: "#cbd5e1", borderRadius: 6, padding: "3px 8px", fontSize: 11, cursor: "pointer" }}
               >
-                Tóm tắt
+                Bài giảng{materials.length > 0 ? ` (${materials.length})` : ""}
               </button>
               <button
                 onClick={() => router.push(`/sinhvien/classroom/${encodeURIComponent(sessionId)}/chat`)}
@@ -585,6 +627,20 @@ export default function StudentClassroom() {
               }}
             >
               AI Học liệu
+            </button>
+            <button
+              onClick={() => {
+                setViewMode("materials");
+                void loadMaterials();
+              }}
+              style={{
+                flex: 1, padding: "10px", fontSize: "13px", fontWeight: 600, border: "none", cursor: "pointer",
+                background: viewMode === "materials" ? "#1e293b" : "transparent",
+                color: viewMode === "materials" ? "#38bdf8" : "#94a3b8",
+                borderBottom: viewMode === "materials" ? "2px solid #38bdf8" : "2px solid transparent",
+              }}
+            >
+              Bài giảng {materials.length > 0 ? `(${materials.length})` : ""}
             </button>
           </>
         )}
@@ -679,6 +735,58 @@ export default function StudentClassroom() {
                     )}
                   </div>
                 )}
+              </div>
+            ))
+          )}
+        </main>
+      ) : viewMode === "materials" ? (
+        <main style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
+          {materials.length === 0 ? (
+            <div style={{ textAlign: "center", color: "#64748b", marginTop: "40px" }}>
+              <p>Chưa có bài giảng nào được lưu cho buổi học này.</p>
+              <small>Khi giảng viên tải bài giảng lên, tài liệu sẽ hiển thị tại đây để bạn tải về.</small>
+            </div>
+          ) : (
+            materials.map((item) => (
+              <div
+                key={item.fileId}
+                style={{
+                  background: "#1e293b",
+                  padding: "12px 14px",
+                  borderRadius: "8px",
+                  borderLeft: "3px solid #38bdf8",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "#f1f5f9", wordBreak: "break-word" }}>
+                    {item.fileName}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 3 }}>
+                    {item.extension.toUpperCase()} · {Math.max(1, Math.round(item.fileSize / 1024))} KB · {item.scope === "session" ? "Buổi học này" : "Tài liệu chung lớp"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={downloadingFileId === item.fileId}
+                  onClick={() => void handleDownloadMaterial(item)}
+                  style={{
+                    background: "#2563eb",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 6,
+                    padding: "7px 12px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {downloadingFileId === item.fileId ? "Đang tải..." : "Tải về"}
+                </button>
               </div>
             ))
           )}

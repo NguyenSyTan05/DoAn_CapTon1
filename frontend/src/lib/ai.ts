@@ -96,7 +96,7 @@ const AI_ACCESS_MESSAGES = {
 };
 
 // Route REST theo phòng (cần ?session=); /questions/aggregate và /translate chỉ cần token.
-const ROOM_PATH = /^\/api\/v1\/(answers|chatbot|slides|summaries|transcripts|questions(?!\/aggregate))(\/|\?|$)/;
+const ROOM_PATH = /^\/api\/v1\/(answers|chatbot|slides|transcripts|questions(?!\/aggregate))(\/|\?|$)/;
 
 let aiAccessMessage = "";
 let redirectingToLogin = false;

@@ -14,8 +14,62 @@ import {
   Users,
   Zap,
 } from "lucide-react";
+import { useAppLanguage } from "@/lib/language";
 import api from "../../../services/api";
 import styles from "./classroom.module.css";
+
+const COPY = {
+  vi: {
+    title: "Phòng học",
+    subtitle: "Quản lý các phiên học",
+    addSession: "Đi tới lớp học để quản lý lịch phiên",
+    search: "Tìm theo tên phiên hoặc lớp...",
+    searchLabel: "Tìm kiếm phiên học",
+    class: "Lớp",
+    classCode: "Mã lớp",
+    schedule: "Lịch học",
+    period: "Chọn khoảng thời gian",
+    today: "Hôm nay",
+    thisWeek: "Tuần này",
+    loading: "Đang tải phiên học...",
+    loadError: "Không thể tải phiên học. Vui lòng thử lại.",
+    noResults: "Không có phiên học phù hợp với bộ lọc.",
+    live: "Đang diễn ra",
+    next: "Gần diễn ra nhất",
+    upcoming: "Sắp diễn ra",
+    sessionOptions: "Tùy chọn phiên học",
+    noTime: "Chưa có thời gian",
+    students: "sinh viên",
+    questions: "câu hỏi",
+    joinNow: "Vào lớp ngay",
+    details: "Xem chi tiết",
+  },
+  en: {
+    title: "Classroom",
+    subtitle: "Manage classroom sessions",
+    addSession: "Go to My Classes to manage session schedules",
+    search: "Search by session or class name...",
+    searchLabel: "Search sessions",
+    class: "Class",
+    classCode: "Class code",
+    schedule: "Schedule",
+    period: "Choose a time period",
+    today: "Today",
+    thisWeek: "This week",
+    loading: "Loading classroom sessions...",
+    loadError: "Could not load classroom sessions. Please try again.",
+    noResults: "No sessions match the selected filters.",
+    live: "Live",
+    next: "Next up",
+    upcoming: "Upcoming",
+    sessionOptions: "Session options",
+    noTime: "Not scheduled",
+    students: "students",
+    questions: "questions",
+    joinNow: "Join classroom",
+    details: "View details",
+  },
+} as const;
 
 type ClassroomSession = {
   id: string;
@@ -29,15 +83,20 @@ type ClassroomSession = {
   studentCount: number;
 };
 
-const weekdayLabel = (value: string | null) => {
+const weekdayLabel = (value: string | null, language: "vi" | "en") => {
   if (!value) return "";
-  const weekday = new Date(value).getDay();
-  return weekday === 0 ? "Chủ nhật" : `Thứ ${weekday + 1}`;
+  return new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", {
+    weekday: "long",
+  }).format(new Date(value));
 };
 
-const formatDateTime = (value: string | null) =>
+const formatDateTime = (
+  value: string | null,
+  language: "vi" | "en",
+  fallback: string,
+) =>
   value
-    ? new Intl.DateTimeFormat("vi-VN", {
+    ? new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", {
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
@@ -45,44 +104,49 @@ const formatDateTime = (value: string | null) =>
         minute: "2-digit",
         hour12: false,
       }).format(new Date(value))
-    : "Chưa có thời gian";
+    : fallback;
 
 export default function ClassroomPage() {
   const navigate = useNavigate();
+  const language = useAppLanguage();
+  const t = COPY[language];
   const [searchQuery, setSearchQuery] = useState("");
   const [classFilter, setClassFilter] = useState("");
   const [classCodeFilter, setClassCodeFilter] = useState("");
   const [scheduleFilter, setScheduleFilter] = useState("");
   const [period, setPeriod] = useState<"today" | "week">("today");
   const [sessions, setSessions] = useState<ClassroomSession[]>([]);
+  const [currentTime, setCurrentTime] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [isCreateNoticeOpen, setIsCreateNoticeOpen] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let active = true;
     api
       .get("/auth/lecturer/dashboard/classroom-sessions")
       .then(({ data }) => {
-        if (active) setSessions(data.sessions ?? []);
+        if (active) {
+          setSessions(data.sessions ?? []);
+          setCurrentTime(Date.now());
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
         if (axios.isAxiosError(error)) {
           const status = error.response?.status;
           if (status === 401) {
-            setLoadError("Phiên đăng nhập đã hết hạn. Vui lòng đăng xuất rồi đăng nhập lại.");
+            setLoadError(true);
           } else if (status === 403) {
-            setLoadError("Tài khoản hiện tại không có quyền truy cập lớp học.");
+            setLoadError(true);
           } else if (status === 404) {
-            setLoadError("Không tìm thấy API phiên học. Vui lòng khởi động lại backend.");
+            setLoadError(true);
           } else if (status) {
-            setLoadError(`Không thể tải phiên học (HTTP ${status}). Vui lòng thử lại.`);
+            setLoadError(true);
           } else {
-            setLoadError("Không kết nối được backend. Hãy kiểm tra backend đang chạy.");
+            setLoadError(true);
           }
         } else {
-          setLoadError("Đã xảy ra lỗi khi tải phiên học. Vui lòng thử lại.");
+          setLoadError(true);
         }
       })
       .finally(() => {
@@ -97,15 +161,13 @@ export default function ClassroomPage() {
     () => ({
       classes: [...new Set(sessions.map((session) => session.className))],
       classCodes: [...new Set(sessions.map((session) => session.classCode))],
-      schedules: [
-        ...new Set(
-          sessions
-            .map((session) => weekdayLabel(session.startsAt))
-            .filter(Boolean),
-        ),
-      ],
+      schedules: [...new Set(
+        sessions
+          .map((session) => weekdayLabel(session.startsAt, language))
+          .filter(Boolean),
+      )],
     }),
-    [sessions],
+    [sessions, language],
   );
 
   const visibleSessions = useMemo(() => {
@@ -128,7 +190,7 @@ export default function ClassroomPage() {
       const matchesCode =
         !classCodeFilter || session.classCode === classCodeFilter;
       const matchesSchedule =
-        !scheduleFilter || weekdayLabel(session.startsAt) === scheduleFilter;
+        !scheduleFilter || weekdayLabel(session.startsAt, language) === scheduleFilter;
       const matchesPeriod =
         !startsAt ||
         (period === "today"
@@ -149,17 +211,17 @@ export default function ClassroomPage() {
     classCodeFilter,
     scheduleFilter,
     period,
+    language,
   ]);
 
   // Thứ 3 chính là lớp đang diễn ra hoặc gần diễn ra nhất trong danh sách đang hiển thị
   const featuredSessionId = useMemo(() => {
     const live = visibleSessions.find((session) => session.status === "live");
     if (live) return live.id;
-    const now = Date.now();
     const upcoming = visibleSessions
       .filter(
         (session) =>
-          session.startsAt && new Date(session.startsAt).getTime() >= now,
+          session.startsAt && new Date(session.startsAt).getTime() >= currentTime,
       )
       .sort(
         (a, b) =>
@@ -177,7 +239,7 @@ export default function ClassroomPage() {
       return ta - tb;
     });
     return sorted[0]?.id ?? null;
-  }, [visibleSessions]);
+  }, [currentTime, visibleSessions]);
 
   const openSessionDetails = (session: ClassroomSession) => {
     navigate(
@@ -196,8 +258,9 @@ export default function ClassroomPage() {
           <button
             type="button"
             className={styles.addButton}
-            aria-label="Thêm phiên học"
-            onClick={() => setIsCreateNoticeOpen((open) => !open)}
+            aria-label={t.addSession}
+            title={t.addSession}
+            onClick={() => navigate("/giangvien/classes")}
           >
             <Plus size={20} />
           </button>
@@ -210,15 +273,15 @@ export default function ClassroomPage() {
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Tìm theo tên phiên hoặc lớp..."
-            aria-label="Tìm kiếm phiên học"
+            placeholder={t.search}
+            aria-label={t.searchLabel}
           />
           <select
-            aria-label="Lớp"
+            aria-label={t.class}
             value={classFilter}
             onChange={(event) => setClassFilter(event.target.value)}
           >
-            <option value="">Lớp</option>
+            <option value="">{t.class}</option>
             {filterOptions.classes.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -226,11 +289,11 @@ export default function ClassroomPage() {
             ))}
           </select>
           <select
-            aria-label="Mã lớp"
+            aria-label={t.classCode}
             value={classCodeFilter}
             onChange={(event) => setClassCodeFilter(event.target.value)}
           >
-            <option value="">Mã lớp</option>
+            <option value="">{t.classCode}</option>
             {filterOptions.classCodes.map((code) => (
               <option key={code} value={code}>
                 {code}
@@ -238,11 +301,11 @@ export default function ClassroomPage() {
             ))}
           </select>
           <select
-            aria-label="Lịch học"
+            aria-label={t.schedule}
             value={scheduleFilter}
             onChange={(event) => setScheduleFilter(event.target.value)}
           >
-            <option value="">Lịch học</option>
+            <option value="">{t.schedule}</option>
             {filterOptions.schedules.map((day) => (
               <option key={day} value={day}>
                 {day}
@@ -250,33 +313,33 @@ export default function ClassroomPage() {
             ))}
           </select>
         </div>
-        <div className={styles.periodSwitch} aria-label="Chọn khoảng thời gian">
+        <div className={styles.periodSwitch} aria-label={t.period}>
           <button
             type="button"
             className={period === "today" ? styles.periodActive : ""}
             onClick={() => setPeriod("today")}
           >
-            Hôm nay
+            {t.today}
           </button>
           <button
             type="button"
             className={period === "week" ? styles.periodActive : ""}
             onClick={() => setPeriod("week")}
           >
-            Tuần này
+            {t.thisWeek}
           </button>
         </div>
       </div>
       <div className={styles.sessionsList} aria-live="polite">
         {loading ? (
-          <p className={styles.sessionsMessage}>Đang tải phiên học...</p>
+          <p className={styles.sessionsMessage}>{t.loading}</p>
         ) : loadError ? (
           <p className={styles.sessionsMessage} role="alert">
-            {loadError}
+            {t.loadError}
           </p>
         ) : visibleSessions.length === 0 ? (
           <p className={styles.sessionsMessage}>
-            Không có phiên học phù hợp với bộ lọc.
+            {t.noResults}
           </p>
         ) : (
           visibleSessions.map((session) => (
@@ -305,11 +368,11 @@ export default function ClassroomPage() {
                 <span className={styles.featuredTag}>
                   {session.status === "live" ? (
                     <>
-                      <Radio size={12} /> Đang diễn ra
+                      <Radio size={12} /> {t.live}
                     </>
                   ) : (
                     <>
-                      <Sparkles size={12} /> Gần diễn ra nhất
+                      <Sparkles size={12} /> {t.next}
                     </>
                   )}
                 </span>
@@ -331,11 +394,11 @@ export default function ClassroomPage() {
                       >
                         {session.status === "live" ? (
                           <>
-                            <Radio size={12} /> Live
+                            <Radio size={12} /> {t.live}
                           </>
                         ) : (
                           <>
-                            <Clock3 size={12} /> Sắp diễn ra
+                            <Clock3 size={12} /> {t.upcoming}
                           </>
                         )}
                       </span>
@@ -348,7 +411,7 @@ export default function ClassroomPage() {
                 <button
                   type="button"
                   className={styles.moreButton}
-                  aria-label="Tùy chọn phiên học"
+                  aria-label={t.sessionOptions}
                   onClick={(event) => event.stopPropagation()}
                 >
                   ⋯
@@ -356,8 +419,8 @@ export default function ClassroomPage() {
               </div>
               <div className={styles.sessionMeta}>
                 <span>
-                  <CalendarDays size={15} /> {weekdayLabel(session.startsAt)} ·{" "}
-                  {formatDateTime(session.startsAt)} →{" "}
+                  <CalendarDays size={15} /> {weekdayLabel(session.startsAt, language)} ·{" "}
+                  {formatDateTime(session.startsAt, language, t.noTime)} →{" "}
                   {session.endsAt
                     ? new Intl.DateTimeFormat("vi-VN", {
                         hour: "2-digit",
@@ -367,14 +430,14 @@ export default function ClassroomPage() {
                     : "—"}
                 </span>
                 <span>
-                  <Users size={15} /> {session.studentCount} SV
+                  <Users size={15} /> {session.studentCount} {t.students}
                 </span>
                 <span
                   className={
                     session.status === "live" ? styles.metaHighlight : ""
                   }
                 >
-                  <MessageSquare size={15} /> {session.questionCount} câu hỏi
+                  <MessageSquare size={15} /> {session.questionCount} {t.questions}
                 </span>
               </div>
               <button
@@ -387,22 +450,16 @@ export default function ClassroomPage() {
               >
                 {session.status === "live" ? (
                   <>
-                    <Zap size={15} /> Vào lớp ngay
+                    <Zap size={15} /> {t.joinNow}
                   </>
                 ) : (
-                  "Xem chi tiết"
+                  t.details
                 )}
               </button>
             </article>
           ))
         )}
       </div>
-      {isCreateNoticeOpen && (
-        <div className={styles.notice} role="status">
-          Ch&#7913;c n&#259;ng th&#234;m phi&#234;n h&#7885;c s&#7869;
-          &#273;&#432;&#7907;c b&#7893; sung sau.
-        </div>
-      )}
     </section>
   );
 }

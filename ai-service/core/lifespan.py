@@ -23,7 +23,6 @@ from core.pg_stores import (
     build_answer_store,
     build_question_store,
     build_slide_store,
-    build_summary_store,
     dispose_pg_engine,
 )
 from core.session_scope import SessionScoped
@@ -35,7 +34,6 @@ from modules.qa.question_store import QuestionStore
 from modules.rag_chatbot.service import RAGChatbotService, verify_qdrant_collection_on_startup
 from modules.slides.deck_store import MAX_DECKS, SlideDeck
 from modules.slides.slide_store import SlideEventStore
-from modules.summary.summary_store import DiskBackedSummaryStore
 
 logger = logging.getLogger("classbridge.lifespan")
 
@@ -93,9 +91,6 @@ async def lifespan(app: FastAPI):
         app.state.slide_stores = SessionScoped[SlideEventStore](build_slide_store, pass_session=True)
         app.state.slide_decks = SessionScoped[SlideDeck](SlideDeck, max_sessions=MAX_DECKS)
         app.state.slide_manager = QAConnectionManager()
-        app.state.summary_stores = SessionScoped[DiskBackedSummaryStore](
-            build_summary_store, pass_session=True
-        )
         logger.info("✅ Toàn bộ Session Stores đã sẵn sàng")
     except Exception as exc:
         logger.critical("LỖI KHỞI ĐỘNG: Không thể tải mô hình: %s", exc)
@@ -122,4 +117,3 @@ async def lifespan(app: FastAPI):
     app.state.slide_stores = None
     app.state.slide_decks = None
     app.state.slide_manager = None
-    app.state.summary_stores = None

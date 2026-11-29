@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import NextLink from "next/link";
 import { useNavigate } from "@/lib/router-compat";
-import { ChevronDown, Search } from "lucide-react";
+import { LuChevronDown } from "react-icons/lu";
 import authService from "../../services/auth.service";
+import { setAppLanguage, useAppLanguage } from "../../lib/language";
+import HeaderSearch from "./HeaderSearch";
+import NotificationBell from "./NotificationBell";
 import "./header.css";
 
 const getStoredUser = () => {
@@ -19,22 +22,21 @@ const getStoredUser = () => {
 
 export default function Header({ user: authenticatedUser }) {
   const [user] = useState(() => authenticatedUser || getStoredUser());
-  const [language, setLanguage] = useState(() => {
-    if (typeof window === "undefined") return "EN";
-    try {
-      return window.localStorage.getItem("app_lang") === "vi" ? "VI" : "EN";
-    } catch {
-      return "EN";
-    }
-  });
-  const [searchQuery, setSearchQuery] = useState("");
+  const language = useAppLanguage();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef(null);
   const navigate = useNavigate();
+  const isEnglish = language === "en";
+  const isLecturer = user?.role === "giang_vien";
+  const hasNotifications = isLecturer || user?.role === "sinh_vien" || user?.role === "student";
 
   const displayName =
-    user?.full_name || user?.name || user?.email || "Tài khoản";
+    user?.full_name || user?.name || user?.email || (isEnglish ? "Account" : "Tài khoản");
   const avatarLetter = displayName.trim().charAt(0).toLocaleUpperCase() || "A";
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -48,13 +50,7 @@ export default function Header({ user: authenticatedUser }) {
   }, []);
 
   const changeLanguage = (nextLanguage) => {
-    setLanguage(nextLanguage);
-    localStorage.setItem("app_lang", nextLanguage.toLowerCase());
-    window.dispatchEvent(
-      new CustomEvent("classbridge-language-change", {
-        detail: nextLanguage,
-      }),
-    );
+    setAppLanguage(nextLanguage.toLowerCase());
   };
 
   const handleLogout = () => {
@@ -66,7 +62,7 @@ export default function Header({ user: authenticatedUser }) {
     <header className="app-header">
       <NextLink
         className="app-header-brand"
-        href="/"
+        href={isLecturer ? "/giangvien/dashboard" : "/"}
         aria-label="ClassBridge"
       >
         <span className="app-header-brand-mark">
@@ -78,38 +74,33 @@ export default function Header({ user: authenticatedUser }) {
             preload
           />
         </span>
-        <span>ClassBridge</span>
+        <span className="app-header-brand-name">ClassBridge</span>
       </NextLink>
 
-      <label className="app-header-search">
-        <Search size={17} aria-hidden="true" />
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
-          placeholder={language === "VI" ? "Tìm kiếm lớp học, tài liệu..." : "Search classes, materials..."}
-          aria-label={language === "VI" ? "Tìm kiếm" : "Search"}
-        />
-      </label>
+      <HeaderSearch role={user?.role} />
 
       <div className="app-header-actions">
-        <div className="app-header-language" aria-label="Language">
+        {hasNotifications && <NotificationBell />}
+        <div
+          className="app-header-language"
+          role="group"
+          aria-label={isEnglish ? "Language" : "Ngôn ngữ"}
+        >
           <button
             type="button"
-            className={language === "EN" ? "active" : ""}
-            aria-pressed={language === "EN"}
-            onClick={() => changeLanguage("EN")}
-          >
-            En
-          </button>
-          <span aria-hidden="true">|</span>
-          <button
-            type="button"
-            className={language === "VI" ? "active" : ""}
-            aria-pressed={language === "VI"}
+            className={language === "vi" ? "active" : ""}
+            aria-pressed={language === "vi"}
             onClick={() => changeLanguage("VI")}
           >
             VI
+          </button>
+          <button
+            type="button"
+            className={language === "en" ? "active" : ""}
+            aria-pressed={language === "en"}
+            onClick={() => changeLanguage("EN")}
+          >
+            EN
           </button>
         </div>
 
@@ -118,6 +109,7 @@ export default function Header({ user: authenticatedUser }) {
             type="button"
             className="app-header-profile-button"
             aria-expanded={isProfileOpen}
+            aria-haspopup="menu"
             onClick={() => setIsProfileOpen((open) => !open)}
           >
             <span className="app-header-avatar" aria-hidden="true">
@@ -126,12 +118,30 @@ export default function Header({ user: authenticatedUser }) {
             <span className="app-header-name" title={displayName}>
               {displayName}
             </span>
-            <ChevronDown size={15} aria-hidden="true" />
+            <LuChevronDown size={15} aria-hidden="true" />
           </button>
           {isProfileOpen && (
-            <div className="app-header-menu">
-              <button type="button" onClick={handleLogout}>
-                {language === "VI" ? "Đăng xuất" : "Log out"}
+            <div className="app-header-menu" role="menu">
+              {isLecturer && (
+                <>
+                  <NextLink
+                    href="/giangvien/profile"
+                    role="menuitem"
+                    onClick={() => setIsProfileOpen(false)}
+                  >
+                    {isEnglish ? "Personal profile" : "Hồ sơ cá nhân"}
+                  </NextLink>
+                  <NextLink
+                    href="/giangvien/settings"
+                    role="menuitem"
+                    onClick={() => setIsProfileOpen(false)}
+                  >
+                    {isEnglish ? "Settings" : "Cài đặt"}
+                  </NextLink>
+                </>
+              )}
+              <button type="button" role="menuitem" onClick={handleLogout}>
+                {isEnglish ? "Log out" : "Đăng xuất"}
               </button>
             </div>
           )}

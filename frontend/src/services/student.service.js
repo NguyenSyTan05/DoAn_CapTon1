@@ -28,10 +28,20 @@ const leaveSession = async (sessionId) => {
   return res.data;
 };
 
-// Danh sách phiên học (LIVE / ENDED) phục vụ xem Tóm tắt bài giảng & Heatmap
-const getSummarySessions = async () => {
-  const res = await api.get("/auth/summaries/sessions");
-  return res.data.sessions ?? [];
+// Bài giảng đã lưu của phiên học / lớp học
+const getSessionMaterials = async (sessionId) => {
+  const res = await api.get(
+    `/auth/sessions/${encodeURIComponent(sessionId)}/materials`,
+  );
+  return res.data.materials ?? [];
+};
+
+const downloadSessionMaterial = async (sessionId, fileId) => {
+  const res = await api.get(
+    `/auth/sessions/${encodeURIComponent(sessionId)}/materials/${encodeURIComponent(fileId)}/download`,
+    { responseType: "blob" },
+  );
+  return res.data;
 };
 
 // Câu hỏi nhanh (Quick Questions / Poll / Quiz) phía sinh viên
@@ -65,7 +75,8 @@ const studentService = {
   getSession,
   joinSession,
   leaveSession,
-  getSummarySessions,
+  getSessionMaterials,
+  downloadSessionMaterial,
   getQuickQuestions,
   respondQuickQuestion,
   submitSessionFeedback,

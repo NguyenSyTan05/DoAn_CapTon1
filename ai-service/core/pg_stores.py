@@ -28,8 +28,6 @@ from sqlalchemy.engine import Engine
 from modules.qa.answer_store import AnswerRecord, AnswerStore, InMemoryAnswerStore
 from modules.qa.question_store import InMemoryQuestionStore, QuestionRecord, QuestionStore
 from modules.slides.slide_store import InMemorySlideEventStore, SlideEventRecord, SlideEventStore
-from modules.summary.schema import LessonSummaryRecord
-from modules.summary.summary_store import DiskBackedSummaryStore
 
 logger = logging.getLogger("classbridge.pg_stores")
 
@@ -380,66 +378,6 @@ class PostgresSlideEventStore(SlideEventStore):
         self._mem.clear()
 
 
-class HybridSummaryStore(DiskBackedSummaryStore):
-    """Mở rộng `DiskBackedSummaryStore`: vừa lưu JSON xuống đĩa vừa đồng bộ sang `lesson_summaries`."""
-
-    def save_summary(self, record: LessonSummaryRecord) -> LessonSummaryRecord:
-        saved = super().save_summary(record)
-        eng = get_pg_engine()
-        if eng is None or not _is_valid_uuid(self._session):
-            return saved
-        sum_uuid = _deterministic_uuid(f"summary:{self._session}")
-        status_db = "COMPLETED" if saved.generation_status == "COMPLETED" else "PENDING"
-        try:
-            with eng.begin() as conn:
-                conn.execute(
-                    text(
-                        """
-                        INSERT INTO lesson_summaries (
-                            summary_id, session_id, lesson_title, detected_subject, overview,
-                            lecture_structure, key_concepts, vocabulary, examples,
-                            key_takeaways, further_clarification, model_name, generation_status
-                        ) VALUES (
-                            CAST(:sum_id AS uuid), CAST(:sid AS uuid), :title, :subj, :overview,
-                            CAST(:struct AS jsonb), CAST(:concepts AS jsonb), CAST(:vocab AS jsonb),
-                            CAST(:examples AS jsonb), CAST(:takeaways AS jsonb), CAST(:clar AS jsonb),
-                            :model_name, :status
-                        )
-                        ON CONFLICT (summary_id) DO UPDATE SET
-                            lesson_title = EXCLUDED.lesson_title,
-                            detected_subject = EXCLUDED.detected_subject,
-                            overview = EXCLUDED.overview,
-                            lecture_structure = EXCLUDED.lecture_structure,
-                            key_concepts = EXCLUDED.key_concepts,
-                            vocabulary = EXCLUDED.vocabulary,
-                            examples = EXCLUDED.examples,
-                            key_takeaways = EXCLUDED.key_takeaways,
-                            further_clarification = EXCLUDED.further_clarification,
-                            model_name = EXCLUDED.model_name,
-                            generation_status = EXCLUDED.generation_status
-                        """
-                    ),
-                    {
-                        "sum_id": sum_uuid,
-                        "sid": self._session,
-                        "title": saved.lesson_title,
-                        "subj": saved.detected_subject,
-                        "overview": saved.overview,
-                        "struct": json.dumps([s.model_dump() for s in saved.lecture_structure], ensure_ascii=False),
-                        "concepts": json.dumps([c.model_dump() for c in saved.key_concepts], ensure_ascii=False),
-                        "vocab": json.dumps([v.model_dump() for v in saved.vocabulary], ensure_ascii=False),
-                        "examples": json.dumps([e.model_dump() for e in saved.examples], ensure_ascii=False),
-                        "takeaways": json.dumps(saved.key_takeaways, ensure_ascii=False),
-                        "clar": json.dumps([c.model_dump() for c in saved.further_clarification], ensure_ascii=False),
-                        "model_name": saved.model_name,
-                        "status": status_db,
-                    },
-                )
-        except Exception:
-            logger.debug("Đồng bộ lesson_summaries sang PostgreSQL thất bại", exc_info=True)
-        return saved
-
-
 def build_question_store(session: str) -> QuestionStore:
     if os.getenv("AI_STORAGE_BACKEND", "memory").strip().lower() in ("postgres", "hybrid"):
         return PostgresQuestionStore(session=session)
@@ -456,9 +394,3 @@ def build_slide_store(session: str) -> SlideEventStore:
     if os.getenv("AI_STORAGE_BACKEND", "memory").strip().lower() in ("postgres", "hybrid"):
         return PostgresSlideEventStore(session=session)
     return InMemorySlideEventStore()
-
-
-def build_summary_store(session: str) -> DiskBackedSummaryStore:
-    if os.getenv("AI_STORAGE_BACKEND", "memory").strip().lower() in ("postgres", "hybrid"):
-        return HybridSummaryStore(session=session)
-    return DiskBackedSummaryStore(session=session)

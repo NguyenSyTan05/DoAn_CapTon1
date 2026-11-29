@@ -2,19 +2,16 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import ActivityTracker from "../components/shell/ActivityTracker";
 import AiAccessNotice from "../components/shell/AiAccessNotice";
+import SiteShell from "../components/shell/site-shell";
 
 export const metadata: Metadata = {
   title: "ClassBridge - AI Classroom",
   description: "Nền tảng phòng học ảo AI hỗ trợ dịch thuật song ngữ theo thời gian thực",
   manifest: "/manifest.json",
-  icons: {
-    icon: "/Logo.png",
-    apple: "/Logo.png",
-  },
   appleWebApp: {
     capable: true,
     title: "ClassBridge - AI Classroom",
-  },
+  }
 };
 export const viewport: Viewport = {
   themeColor: "#2563eb",
@@ -30,10 +27,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi">
-      <body className="bg-[#f8fafc] text-[#0f172a] antialiased">
+      <body className="bg-[#0b1120] text-slate-200 antialiased">
         <ActivityTracker />
         <AiAccessNotice />
-        {children}
+        <SiteShell>{children}</SiteShell>
       </body>
     </html>
   );

@@ -55,7 +55,12 @@ const changePassword = async (currentPassword, newPassword, confirmPassword) => 
   return res.data;
 };
 
+let pendingResetEmail = "";
+let pendingResetToken = "";
+
 const sendForgotPasswordVerification = async (email) => {
+  pendingResetEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  pendingResetToken = "";
   const res = await api.post("/auth/password/forgot/send", { email });
   return res.data;
 };
@@ -65,6 +70,9 @@ const verifyForgotPasswordCode = async (challengeId, selectedNumber) => {
     challengeId,
     selectedNumber,
   });
+  if (res.data?.resetToken) {
+    pendingResetToken = res.data.resetToken;
+  }
   return res.data;
 };
 
@@ -72,6 +80,18 @@ const resetForgotPassword = async (resetData) => {
   const res = await api.post("/auth/password/forgot/reset", resetData);
   return res.data;
 };
+
+const requestPasswordReset = (email) => sendForgotPasswordVerification(email);
+const verifyPasswordReset = (challengeId, selectedNumber) =>
+  verifyForgotPasswordCode(challengeId, selectedNumber);
+const resetPassword = (challengeId, password, confirmPassword) =>
+  resetForgotPassword({
+    email: pendingResetEmail,
+    challengeId,
+    resetToken: pendingResetToken,
+    password,
+    confirmPassword,
+  });
 
 const authService = {
   login,
@@ -85,6 +105,9 @@ const authService = {
   sendForgotPasswordVerification,
   verifyForgotPasswordCode,
   resetForgotPassword,
+  requestPasswordReset,
+  verifyPasswordReset,
+  resetPassword,
 };
 
 export default authService;

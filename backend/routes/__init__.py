@@ -2,6 +2,9 @@ import importlib
 
 from routes.check_registration_email import check_registration_email_bp
 from routes.chat import chat_bp
+from routes.chatbot import chatbot_bp
+from routes.notifications import notifications_bp
+from routes.search import search_bp
 from routes.activity import activity_bp
 from routes.admin.admin_accounts import admin_accounts_bp
 from routes.admin.admin_dashboard import admin_dashboard_bp
@@ -12,6 +15,8 @@ from routes.giangvien.classroom.classroom import lecturer_classroom_bp
 from routes.giangvien.classroom.cauhoi import lecturer_quick_questions_bp
 from routes.giangvien.classroom.chitiet import lecturer_session_detail_bp
 from routes.giangvien.dashboard import giangvien_dashboard_bp
+from routes.giangvien.lichhoc import lecturer_schedule_bp
+from routes.giangvien.classes.timetable import lecturer_timetable_bp
 lecturer_classes_bp = importlib.import_module(
     "routes.giangvien.classes.class"
 ).lecturer_classes_bp
@@ -29,6 +34,9 @@ route_blueprints = (
     activity_bp,
     check_registration_email_bp,
     chat_bp,
+    chatbot_bp,
+    notifications_bp,
+    search_bp,
     admin_accounts_bp,
     admin_dashboard_bp,
     admin_classes_bp,
@@ -38,6 +46,8 @@ route_blueprints = (
     lecturer_quick_questions_bp,
     lecturer_session_detail_bp,
     giangvien_dashboard_bp,
+    lecturer_schedule_bp,
+    lecturer_timetable_bp,
     lecturer_classes_bp,
     login_bp,
     password_management_bp,

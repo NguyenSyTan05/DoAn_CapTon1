@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import {
   Users,
@@ -12,12 +12,88 @@ import {
   Activity,
   BarChart2,
   TrendingUp,
-  RefreshCw,
   CheckCircle2,
 } from "lucide-react";
 
+import { useAppLanguage } from "@/lib/language";
+import { Link } from "@/lib/router-compat";
 import api from "../../../services/api";
 import styles from "./dashboard.module.css";
+
+const COPY = {
+  vi: {
+    title: "Dashboard",
+    subtitle: "Tổng quan hoạt động lớp học & Phân tích hiệu năng hệ thống ClassBridge",
+    loadError: "Không thể tải dữ liệu dashboard. Hệ thống sẽ tự thử lại sau 1 phút.",
+    totalStudents: "Số sinh viên",
+    participating: "Đang tham gia lớp",
+    totalQuestions: "Số câu hỏi",
+    submissions: "Tổng lượt gửi",
+    beforeGrouping: "Trước khi gom nhóm",
+    original: "Gốc (Tiếng Anh + Tiếng Việt)",
+    afterGrouping: "Sau khi gom nhóm",
+    aiGroups: "Nhóm câu hỏi AI tổng hợp",
+    groupStudents: "Số lượng sinh viên có câu hỏi trong mỗi nhóm",
+    groupStudentsDescription: "Thống kê số sinh viên quan tâm theo từng nhóm câu hỏi đồng dạng",
+    noGroups: "Chưa có nhóm câu hỏi trong các lớp.",
+    answered: "Đã trả lời",
+    pending: "Chờ phản hồi",
+    students: "sinh viên",
+    translationTime: "Thời gian xử lý dịch phụ đề",
+    translationDescription: "Thời gian xử lý dịch được lưu trong cơ sở dữ liệu (mục tiêu: 1-3 giây)",
+    average: "Trung bình",
+    noData: "Chưa có dữ liệu",
+    noTranslationData: "Chưa có dữ liệu xử lý dịch phụ đề.",
+    target: "Ngưỡng tối ưu (3.0s)",
+    engagement: "Sơ đồ mức độ tương tác",
+    engagementDescription: "Tỷ lệ tham gia của sinh viên trong buổi học",
+    high: "Tương tác cao",
+    medium: "Tương tác trung bình",
+    low: "Tương tác thấp",
+    noEngagement: "Chưa có lượt tham gia để tính mức độ tương tác.",
+    feedback: "Phản hồi bài giảng & hệ thống",
+    feedbackDescription: "Đánh giá thực tế từ người dùng trực tiếp",
+    noFeedback: "Chưa có phản hồi từ các buổi học.",
+    lecturer: "Giảng viên",
+    student: "Sinh viên",
+  },
+  en: {
+    title: "Dashboard",
+    subtitle: "Class activity overview and ClassBridge system performance",
+    loadError: "Could not load dashboard data. It will retry automatically in a minute.",
+    totalStudents: "Students",
+    participating: "Currently in class",
+    totalQuestions: "Questions",
+    submissions: "Total submissions",
+    beforeGrouping: "Before grouping",
+    original: "Original (English + Vietnamese)",
+    afterGrouping: "After grouping",
+    aiGroups: "AI question groups",
+    groupStudents: "Students with questions in each group",
+    groupStudentsDescription: "Students interested in each related question group",
+    noGroups: "There are no question groups in your classes yet.",
+    answered: "Answered",
+    pending: "Pending",
+    students: "students",
+    translationTime: "Caption translation processing time",
+    translationDescription: "Translation processing time recorded in the database (target: 1-3 seconds)",
+    average: "Average",
+    noData: "No data yet",
+    noTranslationData: "There is no caption translation data yet.",
+    target: "Target threshold (3.0s)",
+    engagement: "Student engagement",
+    engagementDescription: "Student participation rate during class",
+    high: "High engagement",
+    medium: "Medium engagement",
+    low: "Low engagement",
+    noEngagement: "There is not enough participation data to calculate engagement.",
+    feedback: "Lecture & system feedback",
+    feedbackDescription: "Ratings submitted by users",
+    noFeedback: "There is no feedback from class sessions yet.",
+    lecturer: "Lecturer",
+    student: "Student",
+  },
+} as const;
 
 type DashboardData = {
   overview: {
@@ -75,49 +151,39 @@ async function fetchDashboardData() {
   return response.data.data;
 }
 
-function getDashboardErrorMessage(error: unknown) {
-  const responseData = axios.isAxiosError<{
-    message?: string;
-    msg?: string;
-  }>(error)
-    ? error.response?.data
-    : undefined;
-  return (
-    responseData?.message ||
-    responseData?.msg ||
-    "Không thể tải dữ liệu dashboard. Vui lòng thử lại."
-  );
+function getDashboardErrorStatus(error: unknown) {
+  return axios.isAxiosError(error) ? error.response?.status ?? null : null;
 }
 
-export default function DashboardPage() {
-  const [dashboard, setDashboard] = useState(EMPTY_DASHBOARD);
-  const [isRefreshing, setIsRefreshing] = useState(true);
-  const [loadError, setLoadError] = useState("");
+const REFRESH_INTERVAL_MS = 60_000;
 
-  const loadDashboard = useCallback(async () => {
-    try {
-      setDashboard(await fetchDashboardData());
-    } catch (error) {
-      setLoadError(getDashboardErrorMessage(error));
-    } finally {
-      setIsRefreshing(false);
-    }
-  }, []);
+export default function DashboardPage() {
+  const language = useAppLanguage();
+  const t = COPY[language];
+  const [dashboard, setDashboard] = useState(EMPTY_DASHBOARD);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
-    void fetchDashboardData()
-      .then((data) => {
-        if (active) setDashboard(data);
-      })
-      .catch((error: unknown) => {
-        if (active) setLoadError(getDashboardErrorMessage(error));
-      })
-      .finally(() => {
-        if (active) setIsRefreshing(false);
-      });
+    const load = () =>
+      fetchDashboardData()
+        .then((data) => {
+          if (!active) return;
+          setDashboard(data);
+          setLoadErrorStatus(null);
+        })
+        .catch((error: unknown) => {
+          if (active) setLoadErrorStatus(getDashboardErrorStatus(error));
+        });
+
+    void load();
+    // Tự cập nhật mỗi phút (bỏ qua khi tab đang ẩn) thay cho nút "Làm mới dữ liệu".
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, REFRESH_INTERVAL_MS);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -126,38 +192,23 @@ export default function DashboardPage() {
       {/* HEADER PAGE */}
       <div className={styles.header}>
         <div>
-          <h1 className={styles.title}>Dashboard</h1>
-          <p className={styles.subtitle}>
-            Tổng quan hoạt động lớp học & Phân tích hiệu năng hệ thống
-            ClassBridge
-          </p>
-        </div>
-        <div className={styles.headerActions}>
-          <button
-            className={`${styles.btnSecondary} ${isRefreshing ? styles.spinning : ""}`}
-            onClick={() => {
-              setIsRefreshing(true);
-              setLoadError("");
-              void loadDashboard();
-            }}
-            disabled={isRefreshing}
-          >
-            <RefreshCw size={16} /> Làm mới dữ liệu
-          </button>
+          <h1 className={styles.title}>{t.title}</h1>
+          <p className={styles.subtitle}>{t.subtitle}</p>
         </div>
       </div>
-      {loadError && (
+      {loadErrorStatus !== null && (
         <p className={styles.cardSub} role="alert">
-          {loadError}
+          {t.loadError}
+          {loadErrorStatus ? ` (HTTP ${loadErrorStatus})` : ""}
         </p>
       )}
 
       {/* 1. CÁC CHỈ SỐ TỔNG QUAN (STAT CARDS) */}
       <div className={styles.statsGrid}>
         {/* Card 1: Số sinh viên */}
-        <div className={styles.statCard}>
+        <Link to="/giangvien/classes" className={styles.statCard}>
           <div className={styles.statHeader}>
-            <span className={styles.statLabel}>Số sinh viên</span>
+            <span className={styles.statLabel}>{t.totalStudents}</span>
             <div
               className={styles.statIcon}
               style={{ background: "#eff6ff", color: "#2563eb" }}
@@ -170,15 +221,15 @@ export default function DashboardPage() {
               {dashboard.overview.totalStudents}
             </span>
             <span className={styles.statSubtext}>
-              <Activity size={12} color="#16a34a" /> Đang tham gia lớp
+              <Activity size={12} color="#16a34a" />               {t.participating}
             </span>
           </div>
-        </div>
+        </Link>
 
         {/* Card 2: Số câu hỏi */}
-        <div className={styles.statCard}>
+        <Link to="/giangvien/qna" className={styles.statCard}>
           <div className={styles.statHeader}>
-            <span className={styles.statLabel}>Số câu hỏi</span>
+            <span className={styles.statLabel}>{t.totalQuestions}</span>
             <div
               className={styles.statIcon}
               style={{ background: "#f3e8ff", color: "#9333ea" }}
@@ -191,15 +242,15 @@ export default function DashboardPage() {
               {dashboard.overview.totalQuestions}
             </span>
             <span className={styles.statSubtext}>
-              <TrendingUp size={12} color="#2563eb" /> Tổng lượt gửi
+              <TrendingUp size={12} color="#2563eb" /> {t.submissions}
             </span>
           </div>
-        </div>
+        </Link>
 
         {/* Card 3: Trước khi gom nhóm */}
-        <div className={styles.statCard}>
+        <Link to="/giangvien/qna" className={styles.statCard}>
           <div className={styles.statHeader}>
-            <span className={styles.statLabel}>Trước khi gom nhóm</span>
+            <span className={styles.statLabel}>{t.beforeGrouping}</span>
             <div
               className={styles.statIcon}
               style={{ background: "#fef3c7", color: "#d97706" }}
@@ -212,15 +263,15 @@ export default function DashboardPage() {
               {dashboard.overview.beforeGrouping}
             </span>
             <span className={styles.statSubtext}>
-              Gốc (Tiếng Anh + Tiếng Việt)
+              {t.original}
             </span>
           </div>
-        </div>
+        </Link>
 
         {/* Card 4: Sau khi gom nhóm */}
-        <div className={styles.statCard}>
+        <Link to="/giangvien/question" className={styles.statCard}>
           <div className={styles.statHeader}>
-            <span className={styles.statLabel}>Sau khi gom nhóm</span>
+            <span className={styles.statLabel}>{t.afterGrouping}</span>
             <div
               className={styles.statIcon}
               style={{ background: "#dcfce7", color: "#16a34a" }}
@@ -239,9 +290,9 @@ export default function DashboardPage() {
                 })}%
               </span>
             </div>
-            <span className={styles.statSubtext}>Nhóm câu hỏi AI tổng hợp</span>
+            <span className={styles.statSubtext}>{t.aiGroups}</span>
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* 2. KHU VỰC BẢNG BIỂU VÀ PHÂN TÍCH */}
@@ -253,19 +304,17 @@ export default function DashboardPage() {
             <div className={styles.cardHeader}>
               <div>
                 <h3 className={styles.cardTitle}>
-                  <BarChart2 size={18} className={styles.iconPrimary} /> Số
-                  lượng sinh viên có câu hỏi trong mỗi nhóm
+                  <BarChart2 size={18} className={styles.iconPrimary} /> {t.groupStudents}
                 </h3>
                 <p className={styles.cardSub}>
-                  Thống kê số sinh viên quan tâm theo từng nhóm câu hỏi đồng
-                  dạng
+                  {t.groupStudentsDescription}
                 </p>
               </div>
             </div>
 
             <div className={styles.groupsList}>
               {dashboard.questionGroups.length === 0 ? (
-                <p className={styles.cardSub}>Chưa có nhóm câu hỏi trong các lớp.</p>
+                <p className={styles.cardSub}>{t.noGroups}</p>
               ) : (
                 dashboard.questionGroups.map((group) => {
                   const maxStudents = Math.max(
@@ -280,16 +329,16 @@ export default function DashboardPage() {
                   return (
                     <div key={group.id} className={styles.groupItem}>
                       <div className={styles.groupMeta}>
-                        <span className={styles.groupTitle}>&quot;{group.title}&quot;</span>
+                        <span className={styles.groupTitle}>&ldquo;{group.title}&rdquo;</span>
                         <div className={styles.groupTags}>
                           <span className={styles.langTag}>{group.lang}</span>
                           {group.status === "answered" ? (
                             <span className={styles.badgeAnswered}>
-                              <CheckCircle2 size={12} /> Đã trả lời
+                              <CheckCircle2 size={12} /> {t.answered}
                             </span>
                           ) : (
                             <span className={styles.badgePending}>
-                              Chờ phản hồi
+                              {t.pending}
                             </span>
                           )}
                         </div>
@@ -304,7 +353,7 @@ export default function DashboardPage() {
                         </div>
                         <span className={styles.studentCountText}>
                           <Users size={13} /> <strong>{group.students}</strong>{" "}
-                          sinh viên
+                          {t.students}
                         </span>
                       </div>
                     </div>
@@ -319,18 +368,16 @@ export default function DashboardPage() {
             <div className={styles.cardHeader}>
               <div>
                 <h3 className={styles.cardTitle}>
-                  <Clock size={18} className={styles.iconWarning} /> Thời gian
-                  xử lý dịch phụ đề
+                  <Clock size={18} className={styles.iconWarning} /> {t.translationTime}
                 </h3>
                 <p className={styles.cardSub}>
-                  Thời gian xử lý dịch được lưu trong cơ sở dữ liệu (mục tiêu:
-                  1-3 giây)
+                  {t.translationDescription}
                 </p>
               </div>
               <span className={styles.latencyStatusBadge}>
-                Trung bình:{" "}
+                {t.average}:{" "}
                 {dashboard.averageLatencyMs === null
-                  ? "Chưa có dữ liệu"
+                  ? t.noData
                   : `${(dashboard.averageLatencyMs / 1000).toFixed(1)}s`}
               </span>
             </div>
@@ -338,7 +385,7 @@ export default function DashboardPage() {
             <div className={styles.latencyVisual}>
               <div className={styles.latencyGridBars}>
                 {dashboard.translationLatencyLogs.length === 0 ? (
-                  <p className={styles.cardSub}>Chưa có dữ liệu xử lý dịch phụ đề.</p>
+                  <p className={styles.cardSub}>{t.noTranslationData}</p>
                 ) : dashboard.translationLatencyLogs.map((log, index) => {
                   const barHeight = Math.min(100, (log.latencyMs / 4000) * 100);
                   let barColor = "#2563eb";
@@ -365,7 +412,7 @@ export default function DashboardPage() {
                 })}
               </div>
               <div className={styles.targetLineGroup}>
-                <span className={styles.targetLabel}>Ngưỡng tối ưu (3.0s)</span>
+                <span className={styles.targetLabel}>{t.target}</span>
               </div>
             </div>
           </div>
@@ -378,24 +425,16 @@ export default function DashboardPage() {
             <div className={styles.cardHeader}>
               <div>
                 <h3 className={styles.cardTitle}>
-                  <Activity size={18} className={styles.iconSuccess} /> Sơ đồ
-                  mức độ tương tác
+                  <Activity size={18} className={styles.iconSuccess} /> {t.engagement}
                 </h3>
                 <p className={styles.cardSub}>
-                  Tỷ lệ tham gia của sinh viên trong buổi học
+                  {t.engagementDescription}
                 </p>
               </div>
             </div>
 
             <div className={styles.engagementGauge}>
-              <div
-                className={styles.scoreCircle}
-                style={
-                  {
-                    "--score": `${Math.max(0, Math.min(100, dashboard.engagement.score ?? 0))}%`,
-                  } as React.CSSProperties
-                }
-              >
+              <div className={styles.scoreCircle}>
                 <span className={styles.scoreNumber}>
                   {dashboard.engagement.score === null
                     ? "--"
@@ -403,12 +442,12 @@ export default function DashboardPage() {
                 </span>
                 <span className={styles.scoreLabel}>
                   {dashboard.engagement.score === null
-                    ? "Chưa có dữ liệu"
+                    ? t.noData
                     : dashboard.engagement.score >= 70
-                      ? "Tương tác cao"
+                      ? t.high
                       : dashboard.engagement.score >= 40
-                        ? "Tương tác trung bình"
-                        : "Tương tác thấp"}
+                        ? t.medium
+                        : t.low}
                 </span>
               </div>
             </div>
@@ -416,7 +455,7 @@ export default function DashboardPage() {
             <div className={styles.engagementList}>
               {dashboard.engagement.score === null ? (
                 <p className={styles.cardSub}>
-                  Chưa có lượt tham gia để tính mức độ tương tác.
+                  {t.noEngagement}
                 </p>
               ) : dashboard.engagement.breakdown.map((item) => (
                 <div key={item.category} className={styles.engagementRow}>
@@ -445,18 +484,17 @@ export default function DashboardPage() {
             <div className={styles.cardHeader}>
               <div>
                 <h3 className={styles.cardTitle}>
-                  <ThumbsUp size={18} className={styles.iconPurple} /> Phản hồi
-                  bài giảng & hệ thống
+                  <ThumbsUp size={18} className={styles.iconPurple} /> {t.feedback}
                 </h3>
                 <p className={styles.cardSub}>
-                  Đánh giá thực tế từ người dùng trực tiếp
+                  {t.feedbackDescription}
                 </p>
               </div>
             </div>
 
             <div className={styles.feedbackList}>
               {dashboard.feedbackList.length === 0 ? (
-                <p className={styles.cardSub}>Chưa có phản hồi từ các buổi học.</p>
+                <p className={styles.cardSub}>{t.noFeedback}</p>
               ) : dashboard.feedbackList.map((fb) => (
                 <div key={fb.id} className={styles.feedbackCard}>
                   <div className={styles.feedbackHeader}>
@@ -464,17 +502,21 @@ export default function DashboardPage() {
                       <span className={styles.authorName}>{fb.author}</span>
                       <span
                         className={
-                          fb.role === "Giảng viên"
+                          fb.role === "Giảng viên" || fb.role === "Lecturer"
                             ? styles.roleLecturer
                             : styles.roleStudent
                         }
                       >
-                        {fb.role}
+                        {fb.role === "Giảng viên" || fb.role === "Lecturer"
+                          ? t.lecturer
+                          : fb.role === "Sinh viên" || fb.role === "Student"
+                            ? t.student
+                            : fb.role}
                       </span>
                     </div>
                     <span className={styles.feedbackTime}>{fb.time}</span>
                   </div>
-                  <p className={styles.commentText}>&quot;{fb.comment}&quot;</p>
+                  <p className={styles.commentText}>&ldquo;{fb.comment}&rdquo;</p>
                   <div className={styles.ratingStars}>
                     {"★".repeat(fb.rating)}
                     {"☆".repeat(5 - fb.rating)}

@@ -35,7 +35,6 @@ from modules.qa.router import router as qa_router
 from modules.question_clustering.router import router as question_clustering_router
 from modules.rag_chatbot.router import router as rag_chatbot_router
 from modules.slides.router import router as slides_router
-from modules.summary.router import router as summary_router
 from modules.translate.router import router as translate_router
 
 logging.basicConfig(
@@ -95,7 +94,6 @@ app.include_router(live_translate_router)
 app.include_router(question_clustering_router)
 app.include_router(qa_router)
 app.include_router(slides_router)
-app.include_router(summary_router)
 app.include_router(rag_chatbot_router)
 app.include_router(translate_router)
 
@@ -216,6 +214,24 @@ async def proxy_auth(request: Request, subpath: str = "") -> Response:
 @app.api_route("/giang-vien/{subpath:path}", methods=_PROXY_METHODS, include_in_schema=False)
 async def proxy_lecturer(request: Request, subpath: str = "") -> Response:
     return await _forward_to_flask(f"giang-vien/{subpath}" if subpath else "giang-vien", request)
+
+
+@app.api_route("/search", methods=_PROXY_METHODS, include_in_schema=False)
+@app.api_route("/search/{subpath:path}", methods=_PROXY_METHODS, include_in_schema=False)
+async def proxy_search(request: Request, subpath: str = "") -> Response:
+    return await _forward_to_flask(f"search/{subpath}" if subpath else "search", request)
+
+
+@app.api_route("/notifications", methods=_PROXY_METHODS, include_in_schema=False)
+@app.api_route("/notifications/{subpath:path}", methods=_PROXY_METHODS, include_in_schema=False)
+async def proxy_notifications(request: Request, subpath: str = "") -> Response:
+    return await _forward_to_flask(f"notifications/{subpath}" if subpath else "notifications", request)
+
+
+@app.api_route("/chatbot", methods=_PROXY_METHODS, include_in_schema=False)
+@app.api_route("/chatbot/{subpath:path}", methods=_PROXY_METHODS, include_in_schema=False)
+async def proxy_chatbot(request: Request, subpath: str = "") -> Response:
+    return await _forward_to_flask(f"chatbot/{subpath}" if subpath else "chatbot", request)
 
 
 @app.api_route("/health", methods=["GET"], include_in_schema=False)

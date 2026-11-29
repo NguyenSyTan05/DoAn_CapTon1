@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "@/lib/router-compat";
+import { useAppLanguage } from "@/lib/language";
 import api from "../../../services/api";
 import styles from "./cauhoi.module.css";
 
@@ -58,20 +59,36 @@ const TYPES: { id: QuestionType; name: string; description: string }[] = [
   { id: "MATCHING", name: "Nối đôi", description: "Ghép các mục ở hai cột." },
   { id: "SHORT_ANSWER", name: "Trả lời ngắn", description: "Sinh viên nhập câu trả lời." },
 ];
+const TYPE_NAMES_EN: Record<QuestionType, string> = {
+  POLL: "Poll",
+  MULTIPLE_CHOICE: "Multiple choice",
+  TRUE_FALSE: "True / False",
+  SHORT_ANSWER: "Short answer",
+  ORDERING: "Ordering",
+  MATCHING: "Matching",
+};
+const TYPE_DESCRIPTIONS_EN: Record<QuestionType, string> = {
+  POLL: "A short poll with no correct answer.",
+  MULTIPLE_CHOICE: "Choose one correct answer; images are supported.",
+  TRUE_FALSE: "Choose true or false.",
+  SHORT_ANSWER: "Students enter a short response.",
+  ORDERING: "Arrange the items in the correct order.",
+  MATCHING: "Match items from the two columns.",
+};
 const emptyOption = (text = ""): Option => ({
   text,
   isCorrect: false,
   imageDataUrl: null,
   imageName: null,
 });
-const errorText = (error: unknown) => {
+const errorText = (error: unknown, fallback: string) => {
   if (!axios.isAxiosError<{ message?: string; msg?: string }>(error)) {
-    return error instanceof Error ? error.message : "Không thể hoàn tất yêu cầu.";
+    return error instanceof Error ? error.message : fallback;
   }
   return (
     error.response?.data?.message ||
     error.response?.data?.msg ||
-    "Không thể hoàn tất yêu cầu."
+    fallback
   );
 };
 const fileAsDataUrl = (file: File) =>
@@ -88,6 +105,11 @@ const fileAsDataUrl = (file: File) =>
 export default function LecturerQuestionPage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
+  const language = useAppLanguage();
+  const copy = useCallback(
+    (vi: string, en: string) => language === "en" ? en : vi,
+    [language],
+  );
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [savedQuestions, setSavedQuestions] = useState<SavedQuestion[]>([]);
   const [questionType, setQuestionType] = useState<QuestionType>("POLL");
@@ -99,67 +121,10 @@ export default function LecturerQuestionPage() {
   ]);
   const [loading, setLoading] = useState(Boolean(sessionId));
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(
-    sessionId ? "" : "Không có mã phiên học trong địa chỉ trang.",
-  );
+  const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [micMessage, setMicMessage] = useState("");
-  const [isListeningVoice, setIsListeningVoice] = useState(false);
-
-  const toggleVoiceDictation = () => {
-    if (typeof window === "undefined") return;
-    type SpeechRecInstance = {
-      lang: string;
-      interimResults: boolean;
-      maxAlternatives: number;
-      onresult: ((ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void) | null;
-      onerror: (() => void) | null;
-      onend: (() => void) | null;
-      start: () => void;
-    };
-    type SpeechWindow = {
-      SpeechRecognition?: new () => SpeechRecInstance;
-      webkitSpeechRecognition?: new () => SpeechRecInstance;
-    };
-    const w = window as unknown as SpeechWindow;
-    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setMicMessage("Trình duyệt hiện tại chưa hỗ trợ Web Speech API (khuyến nghị dùng Chrome hoặc Edge).");
-      return;
-    }
-    if (isListeningVoice) {
-      setIsListeningVoice(false);
-      return;
-    }
-
-    try {
-      const rec = new SpeechRec();
-      rec.lang = "vi-VN";
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      setIsListeningVoice(true);
-      setMicMessage("Đang lắng nghe giọng nói giảng viên... Hãy đọc nội dung câu hỏi.");
-
-      rec.onresult = (ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => {
-        const spoken = ev.results?.[0]?.[0]?.transcript?.trim() || "";
-        if (spoken) {
-          setQuestion((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken).slice(0, 500));
-          setMicMessage("Đã điền câu hỏi từ giọng nói.");
-        }
-      };
-      rec.onerror = () => {
-        setMicMessage("Không nhận diện được giọng nói. Vui lòng kiểm tra quyền Micro.");
-      };
-      rec.onend = () => {
-        setIsListeningVoice(false);
-      };
-      rec.start();
-    } catch {
-      setIsListeningVoice(false);
-      setMicMessage("Không thể khởi động thu âm giọng nói trên trình duyệt.");
-    }
-  };
+  const [micMessage, setMicMessage] = useState(false);
+  const [dismissedMissingSession, setDismissedMissingSession] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!sessionId) return;
@@ -176,11 +141,11 @@ export default function LecturerQuestionPage() {
       setSavedQuestions(questionsResponse.data.questions);
       setError("");
     } catch (loadError: unknown) {
-      setError(errorText(loadError));
+      setError(errorText(loadError, copy("Không thể tải câu hỏi.", "Could not load questions.")));
     } finally {
       setLoading(false);
     }
-  }, [sessionId]);
+  }, [copy, sessionId]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -193,7 +158,10 @@ export default function LecturerQuestionPage() {
     setError("");
     setOptions(
       type === "TRUE_FALSE"
-        ? [{ ...emptyOption("Đúng"), isCorrect: true }, emptyOption("Sai")]
+        ? [
+            { ...emptyOption("Đúng"), isCorrect: true },
+            emptyOption("Sai"),
+          ]
         : [emptyOption(), emptyOption()],
     );
     if (type === "MATCHING") {
@@ -212,11 +180,11 @@ export default function LecturerQuestionPage() {
   const handleImage = async (index: number, file?: File) => {
     if (!file) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setError("Ảnh lựa chọn chỉ hỗ trợ JPG, PNG hoặc WebP.");
+      setError(copy("Ảnh lựa chọn chỉ hỗ trợ JPG, PNG hoặc WebP.", "Choice images must be JPG, PNG, or WebP."));
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      setError("Dung lượng mỗi ảnh tối đa 2 MB.");
+      setError(copy("Dung lượng mỗi ảnh tối đa 2 MB.", "Each image must be no larger than 2 MB."));
       return;
     }
     try {
@@ -226,7 +194,7 @@ export default function LecturerQuestionPage() {
       });
       setError("");
     } catch (readError: unknown) {
-      setError(errorText(readError));
+      setError(errorText(readError, copy("Không thể đọc file ảnh.", "Could not read the image file.")));
     }
   };
 
@@ -256,17 +224,19 @@ export default function LecturerQuestionPage() {
         },
       );
       setQuestion("");
-      setSuccess("Đã thêm câu hỏi vào buổi học.");
+      setSuccess(copy("Đã thêm câu hỏi vào buổi học.", "Question added to the session."));
       await loadData();
     } catch (saveError: unknown) {
-      setError(errorText(saveError));
+      setError(errorText(saveError, copy("Không thể thêm câu hỏi.", "Could not add the question.")));
     } finally {
       setSaving(false);
     }
   };
 
   const typeName = (type: QuestionType) =>
-    TYPES.find((item) => item.id === type)?.name || type;
+    language === "en"
+      ? TYPE_NAMES_EN[type]
+      : TYPES.find((item) => item.id === type)?.name || type;
 
   return (
     <main className={styles.page}>
@@ -278,27 +248,38 @@ export default function LecturerQuestionPage() {
             navigate(`/giangvien/classroom/${encodeURIComponent(sessionId || "")}/offline`)
           }
         >
-          <ArrowLeft size={17} /> Quay lại phòng học
+          <ArrowLeft size={17} /> {copy("Quay lại phòng học", "Back to classroom")}
         </button>
         <div className={styles.headerText}>
-          <span className={styles.eyebrow}>TƯƠNG TÁC TRONG BUỔI HỌC</span>
-          <h1>Tạo câu hỏi nhanh</h1>
+          <span className={styles.eyebrow}>{copy("TƯƠNG TÁC TRONG BUỔI HỌC", "SESSION INTERACTION")}</span>
+          <h1>{copy("Tạo câu hỏi nhanh", "Create a quick question")}</h1>
           <p>
-            {session?.className || "Lớp học"}
+            {session?.className || copy("Lớp học", "Class")}
             {session?.title ? ` · ${session.title}` : ""}
           </p>
         </div>
         {session && (
           <span className={styles.status}>
-            {session.status === "live" ? "Đang diễn ra" : session.status}
+            {session.status === "live"
+              ? copy("Đang diễn ra", "Live")
+              : session.status === "upcoming"
+                ? copy("Sắp diễn ra", "Upcoming")
+                : copy("Đã kết thúc", "Ended")}
           </span>
         )}
       </header>
 
-      {error && (
+      {(error || (!sessionId && !dismissedMissingSession)) && (
         <div className={styles.errorBanner} role="alert">
-          {error}
-          <button type="button" onClick={() => setError("")} aria-label="Đóng">
+          {error || copy("Không có mã phiên học trong địa chỉ trang.", "No session ID was provided in the page address.")}
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setDismissedMissingSession(true);
+            }}
+            aria-label={copy("Đóng", "Close")}
+          >
             <X size={16} />
           </button>
         </div>
@@ -308,26 +289,27 @@ export default function LecturerQuestionPage() {
       <div className={styles.layout}>
         <section className={styles.builder}>
           <div className={styles.sectionHeading}>
-            <div><span className={styles.eyebrow}>BƯỚC 1</span><h2>Chọn dạng câu hỏi</h2></div>
+            <div><span className={styles.eyebrow}>{copy("BƯỚC 1", "STEP 1")}</span><h2>{copy("Chọn dạng câu hỏi", "Choose a question type")}</h2></div>
           </div>
           <div className={styles.typeGrid}>
             {TYPES.map((type) => (
               <button
                 type="button"
                 key={type.id}
-                className={`${styles.typeCard} ${type.id === questionType ? styles.typeCardActive : ""}`}
+                className={`${styles.typeCard} ${type.id === questionType ? styles.typeActive : ""}`}
                 onClick={() => selectType(type.id)}
               >
-                <strong>{type.name}</strong><span>{type.description}</span>
+                <strong>{language === "en" ? TYPE_NAMES_EN[type.id] : type.name}</strong>
+                <span>{language === "en" ? TYPE_DESCRIPTIONS_EN[type.id] : type.description}</span>
               </button>
             ))}
           </div>
 
           <form onSubmit={(event) => void submitQuestion(event)}>
             <div className={styles.questionLabel}>
-              <label className={styles.fieldLabel} htmlFor="question-text">Nội dung câu hỏi</label>
-              <button type="button" className={styles.micButton} onClick={toggleVoiceDictation}>
-                <Mic size={16} /> {isListeningVoice ? "Đang nghe..." : "Nói câu hỏi"}
+              <label className={styles.fieldLabel} htmlFor="question-text">{copy("Nội dung câu hỏi", "Question")}</label>
+              <button type="button" className={styles.micButton} onClick={() => setMicMessage(true)}>
+                <Mic size={16} /> {copy("Nói câu hỏi", "Speak question")}
               </button>
             </div>
             <textarea
@@ -335,32 +317,32 @@ export default function LecturerQuestionPage() {
               className={styles.questionInput}
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
-              placeholder="Nhập câu hỏi ngắn gọn..."
+              placeholder={copy("Nhập câu hỏi ngắn gọn...", "Enter a concise question...")}
               maxLength={500}
               rows={3}
               required
             />
             {micMessage && (
               <p className={styles.helperNotice} role="status">
-                {micMessage}
+                {copy("Mic sẽ được tích hợp sau; hiện tại trang chưa thu âm.", "Microphone input will be added later; this page does not currently record audio.")}
               </p>
             )}
 
             {questionType === "MATCHING" ? (
               <section className={styles.answers}>
                 <div className={styles.answersHeading}>
-                  <div><span className={styles.eyebrow}>BƯỚC 2</span><h3>Các cặp cần nối</h3></div>
+                  <div><span className={styles.eyebrow}>{copy("BƯỚC 2", "STEP 2")}</span><h3>{copy("Các cặp cần nối", "Pairs to match")}</h3></div>
                   {pairs.length < 8 && (
                     <button
                       type="button"
                       className={styles.addButton}
                       onClick={() => setPairs((items) => [...items, { left: "", right: "" }])}
                     >
-                      <Plus size={16} /> Thêm cặp
+                      <Plus size={16} /> {copy("Thêm cặp", "Add pair")}
                     </button>
                   )}
                 </div>
-                <div className={styles.pairLabels}><span>Cột A</span><span>Cột B</span></div>
+                <div className={styles.pairLabels}><span>{copy("Cột A", "Column A")}</span><span>{copy("Cột B", "Column B")}</span></div>
                 {pairs.map((pair, index) => (
                   <div className={styles.pairRow} key={index}>
                     <span className={styles.indexBadge}>{index + 1}</span>
@@ -368,7 +350,7 @@ export default function LecturerQuestionPage() {
                       value={pair.left}
                       onChange={(event) => setPairs((items) => items.map((item, i) =>
                         i === index ? { ...item, left: event.target.value } : item))}
-                      placeholder={`Mục ${index + 1}`}
+                      placeholder={`${copy("Mục", "Item")} ${index + 1}`}
                       maxLength={200}
                       required
                     />
@@ -377,7 +359,7 @@ export default function LecturerQuestionPage() {
                       value={pair.right}
                       onChange={(event) => setPairs((items) => items.map((item, i) =>
                         i === index ? { ...item, right: event.target.value } : item))}
-                      placeholder="Nối với..."
+                      placeholder={copy("Nối với...", "Match with...")}
                       maxLength={200}
                       required
                     />
@@ -386,32 +368,32 @@ export default function LecturerQuestionPage() {
                         type="button"
                         className={styles.iconButton}
                         onClick={() => setPairs((items) => items.filter((_, i) => i !== index))}
-                        aria-label={`Xóa cặp ${index + 1}`}
+                        aria-label={`${copy("Xóa cặp", "Remove pair")} ${index + 1}`}
                       ><Trash2 size={16} /></button>
                     )}
                   </div>
                 ))}
-                <p className={styles.helperText}>Các cặp được lưu làm đáp án đúng.</p>
+                <p className={styles.helperText}>{copy("Các cặp được lưu làm đáp án đúng.", "Pairs are saved as the correct answers.")}</p>
               </section>
             ) : questionType === "SHORT_ANSWER" ? (
-              <p className={styles.shortHint}>Sinh viên nhập câu trả lời ngắn; không cần thêm lựa chọn.</p>
+              <p className={styles.shortHint}>{copy("Sinh viên nhập câu trả lời ngắn; không cần thêm lựa chọn.", "Students enter a short response; no choices are needed.")}</p>
             ) : (
               <section className={styles.answers}>
                 <div className={styles.answersHeading}>
                   <div>
-                    <span className={styles.eyebrow}>BƯỚC 2</span>
-                    <h3>{questionType === "ORDERING" ? "Thứ tự đúng" : "Lựa chọn trả lời"}</h3>
+                    <span className={styles.eyebrow}>{copy("BƯỚC 2", "STEP 2")}</span>
+                    <h3>{questionType === "ORDERING" ? copy("Thứ tự đúng", "Correct order") : copy("Lựa chọn trả lời", "Answer choices")}</h3>
                   </div>
                   {questionType !== "TRUE_FALSE" && options.length < 8 && (
                     <button
                       type="button"
                       className={styles.addButton}
                       onClick={() => setOptions((items) => [...items, emptyOption()])}
-                    ><Plus size={16} /> Thêm lựa chọn</button>
+                    ><Plus size={16} /> {copy("Thêm lựa chọn", "Add choice")}</button>
                   )}
                 </div>
-                {questionType === "POLL" && <p className={styles.helperText}>Câu hỏi khảo sát không có đáp án đúng.</p>}
-                {questionType === "ORDERING" && <p className={styles.helperText}>Sắp xếp mục theo đáp án đúng bằng các nút mũi tên.</p>}
+                {questionType === "POLL" && <p className={styles.helperText}>{copy("Câu hỏi khảo sát không có đáp án đúng.", "Polls do not have a correct answer.")}</p>}
+                {questionType === "ORDERING" && <p className={styles.helperText}>{copy("Sắp xếp mục theo đáp án đúng bằng các nút mũi tên.", "Use the arrow buttons to arrange items in the correct order.")}</p>}
                 {options.map((option, index) => (
                   <div className={styles.optionRow} key={index}>
                     {questionType === "ORDERING" ? (
@@ -432,25 +414,27 @@ export default function LecturerQuestionPage() {
                             })),
                           )
                         }
-                        aria-label={`Đáp án đúng ${index + 1}`}
+                        aria-label={`${copy("Đáp án đúng", "Correct answer")} ${index + 1}`}
                       />
                     )}
                     {questionType === "TRUE_FALSE" ? (
-                      <span className={styles.fixedChoice}>{option.text}</span>
+                      <span className={styles.fixedChoice}>
+                        {option.text === "Đúng" ? copy("Đúng", "True") : copy("Sai", "False")}
+                      </span>
                     ) : (
                       <input
                         className={styles.optionInput}
                         value={option.text}
                         onChange={(event) => setOptions((items) => items.map((item, i) =>
                           i === index ? { ...item, text: event.target.value } : item))}
-                        placeholder={questionType === "ORDERING" ? `Mục ${index + 1}` : `Lựa chọn ${index + 1}`}
+                        placeholder={questionType === "ORDERING" ? `${copy("Mục", "Item")} ${index + 1}` : `${copy("Lựa chọn", "Choice")} ${index + 1}`}
                         maxLength={200}
                         required={!option.imageDataUrl}
                       />
                     )}
                     {questionType === "MULTIPLE_CHOICE" && (
                       <label className={styles.imageButton}>
-                        <ImagePlus size={16} /><span>{option.imageName ? "Đổi ảnh" : "Thêm ảnh"}</span>
+                        <ImagePlus size={16} /><span>{option.imageName ? copy("Đổi ảnh", "Change image") : copy("Thêm ảnh", "Add image")}</span>
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
@@ -482,42 +466,42 @@ export default function LecturerQuestionPage() {
                         <img src={option.imageDataUrl} alt={option.imageName || "Ảnh lựa chọn"} />
                         <button type="button" onClick={() => editOption(index, {
                           imageDataUrl: null, imageName: null,
-                        })} aria-label="Xóa ảnh"><X size={14} /></button>
+                        })} aria-label={copy("Xóa ảnh", "Remove image")}><X size={14} /></button>
                       </span>
                     )}
                   </div>
                 ))}
                 {questionType === "MULTIPLE_CHOICE" && (
-                  <p className={styles.helperText}>Chọn nút tròn để đánh dấu đáp án đúng. Sinh viên có thể chọn hình ảnh làm đáp án. Mỗi ảnh tối đa 2 MB.</p>
+                  <p className={styles.helperText}>{copy("Chọn nút tròn để đánh dấu đáp án đúng. Sinh viên có thể chọn hình ảnh làm đáp án. Mỗi ảnh tối đa 2 MB.", "Select the radio button to mark the correct answer. Students can answer with images. Maximum image size: 2 MB.")}</p>
                 )}
-                {questionType === "TRUE_FALSE" && <p className={styles.helperText}>Chọn nút tròn cạnh Đúng hoặc Sai làm đáp án.</p>}
+                {questionType === "TRUE_FALSE" && <p className={styles.helperText}>{copy("Chọn nút tròn cạnh Đúng hoặc Sai làm đáp án.", "Select the radio button next to True or False as the answer.")}</p>}
               </section>
             )}
 
             <div className={styles.formFooter}>
               <button type="button" className={styles.cancelButton} onClick={() =>
                 navigate(`/giangvien/classroom/${encodeURIComponent(sessionId || "")}/offline`)}>
-                Hủy
+                {copy("Hủy", "Cancel")}
               </button>
               <button type="submit" className={styles.submitButton}
                 disabled={saving || loading || session?.status !== "live"}>
                 {saving ? <Loader2 size={17} className={styles.spinner} /> : <Save size={17} />}
-                {saving ? "Đang lưu..." : "Thêm câu hỏi vào buổi học"}
+                {saving ? copy("Đang lưu...", "Saving...") : copy("Thêm câu hỏi vào buổi học", "Add question to session")}
               </button>
             </div>
             {session && session.status !== "live" && (
-              <p className={styles.helperNotice}>Chỉ có thể thêm câu hỏi khi buổi học đang diễn ra.</p>
+              <p className={styles.helperNotice}>{copy("Chỉ có thể thêm câu hỏi khi buổi học đang diễn ra.", "Questions can only be added while the session is live.")}</p>
             )}
           </form>
         </section>
 
         <aside className={styles.savedCard}>
           <div className={styles.sectionHeading}>
-            <div><span className={styles.eyebrow}>BUỔI HỌC NÀY</span><h2>Câu hỏi đã tạo</h2></div>
+            <div><span className={styles.eyebrow}>{copy("BUỔI HỌC NÀY", "THIS SESSION")}</span><h2>{copy("Câu hỏi đã tạo", "Created questions")}</h2></div>
             <span className={styles.countBadge}>{savedQuestions.length}</span>
           </div>
           {loading ? (
-            <p className={styles.helperText}>Đang tải câu hỏi...</p>
+            <p className={styles.helperText}>{copy("Đang tải câu hỏi...", "Loading questions...")}</p>
           ) : savedQuestions.length ? (
             <div className={styles.savedList}>
               {savedQuestions.map((item) => (
@@ -530,7 +514,7 @@ export default function LecturerQuestionPage() {
                   </div>
                   <strong>{item.question}</strong>
                   {item.questionType === "MATCHING" ? (
-                    <small>{item.payload.pairs?.length || 0} cặp nối</small>
+                    <small>{item.payload.pairs?.length || 0} {copy("cặp nối", "matching pairs")}</small>
                   ) : item.options.length ? (
                     <div className={styles.savedOptions}>
                       {item.options.map((option, index) => (
@@ -538,23 +522,23 @@ export default function LecturerQuestionPage() {
                           {option.hasImage && (
                             <span className={styles.savedImageTag}>
                               <ImagePlus size={13} />
-                              {option.imageName || "Ảnh đáp án"}
+                              {option.imageName || copy("Ảnh đáp án", "Answer image")}
                             </span>
                           )}
                           {option.text}{option.isCorrect && <Check size={13} className={styles.correctIcon} />}
                         </span>
                       ))}
                     </div>
-                  ) : <small>Câu trả lời ngắn</small>}
+                  ) : <small>{copy("Câu trả lời ngắn", "Short answer")}</small>}
                 </article>
               ))}
             </div>
           ) : (
-            <div className={styles.emptyState}><CircleHelp size={25} /><span>Chưa có câu hỏi nào.</span></div>
+            <div className={styles.emptyState}><CircleHelp size={25} /><span>{copy("Chưa có câu hỏi nào.", "No questions yet.")}</span></div>
           )}
           <button className={styles.returnButton} type="button" onClick={() =>
             navigate(`/giangvien/classroom/${encodeURIComponent(sessionId || "")}/offline`)}>
-            <ArrowLeft size={16} /> Quay lại phòng học
+            <ArrowLeft size={16} /> {copy("Quay lại phòng học", "Back to classroom")}
           </button>
         </aside>
       </div>

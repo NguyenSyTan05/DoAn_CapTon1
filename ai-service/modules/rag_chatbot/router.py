@@ -29,7 +29,7 @@ from modules.rag_chatbot.schema import (
     ChatbotHistoryResponse,
 )
 from modules.rag_chatbot.service import RAGChatbotService, _content_hash
-from modules.summary.summarizer import load_session_transcript_items
+from modules.live_translate.rooms import load_session_transcript_items
 
 router = APIRouter()
 

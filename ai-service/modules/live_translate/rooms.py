@@ -170,3 +170,66 @@ class RoomRegistry:
                 ),
                 return_exceptions=True,
             )
+
+
+def load_session_transcript_items(
+    session: str,
+    live_rooms: Any = None,
+    base_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Đọc toàn bộ câu phụ đề đã lưu trên đĩa kết hợp với RAM (khử trùng theo segment_id + text)."""
+    transcripts_dir = base_dir or _TRANSCRIPTS_DIR
+    safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", session or "default")[:80] or "default"
+    jsonl_path = transcripts_dir / f"{safe_name}.jsonl"
+
+    seen: set[tuple[Any, str]] = set()
+    items: list[dict[str, Any]] = []
+
+    def _add(raw: dict[str, Any]) -> None:
+        orig = str(raw.get("original_text") or "").strip()
+        if not orig:
+            return
+        key = (raw.get("segment_id"), orig)
+        if key in seen:
+            return
+        seen.add(key)
+        src = str(raw.get("source_lang") or "vi").lower()
+        trans = str(raw.get("translated_text") or "").strip()
+        vi_text = orig if src == "vi" else (trans or orig)
+        en_text = orig if src == "en" else (trans or "")
+        items.append(
+            {
+                "segment_id": raw.get("segment_id"),
+                "source_lang": src,
+                "original_text": orig,
+                "translated_text": trans,
+                "vi": vi_text,
+                "en": en_text,
+                "timestamp": str(raw.get("timestamp") or ""),
+            }
+        )
+
+    if jsonl_path.is_file():
+        try:
+            with open(jsonl_path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        _add(json.loads(line))
+                    except ValueError:
+                        continue
+        except Exception:
+            logger.debug("Không đọc được file jsonl cho phiên '%s'", session, exc_info=True)
+
+    if live_rooms is not None:
+        try:
+            room = live_rooms.room(session)
+            for h in list(room.history):
+                if isinstance(h, dict):
+                    _add(h)
+        except Exception:
+            pass
+
+    return items
