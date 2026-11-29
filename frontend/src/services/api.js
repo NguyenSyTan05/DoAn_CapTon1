@@ -3,11 +3,13 @@ import axios from "axios";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 const DEFAULT_CLOUD_GATEWAY = "https://stretch-wave-core-gordon.trycloudflare.com";
 
-function isTempTryCloudflare(url) {
+function shouldUseCloudGateway(url) {
+  if (!url) return true;
   try {
-    return new URL(url).hostname.toLowerCase().endsWith(".trycloudflare.com");
+    const host = new URL(url).hostname.toLowerCase();
+    return LOOPBACK_HOSTS.has(host) || host.endsWith(".trycloudflare.com");
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -56,7 +58,7 @@ function resolveApiBaseUrl() {
 
   const pageHost = window.location.hostname;
   const isVercelHost = pageHost.includes("vercel.app") || pageHost.includes("vercel.sh");
-  if (isVercelHost && (!configured || isTempTryCloudflare(configured))) {
+  if (isVercelHost && shouldUseCloudGateway(configured)) {
     return DEFAULT_CLOUD_GATEWAY;
   }
   if (!configured) {
