@@ -86,17 +86,15 @@ export default function Landing() {
         </h1>
 
         <p className={styles.subtitle}>
-          *Tích hợp công nghệ Speech-to-Text, dịch thuật thời gian thực và nhóm
+          Tích hợp công nghệ Speech-to-Text, dịch thuật thời gian thực và nhóm
           câu hỏi thông minh giúp kết nối hoàn hảo giữa giảng viên nước ngoài và
           sinh viên.
         </p>
 
         <div className={styles.actionButtons}>
-          <Link to={startHref} className={styles.actionLink}>
-            <button type="button" className={styles.primaryBtn}>
-              Vào phòng học ngay
-              <ArrowRight size={16} />
-            </button>
+          <Link to={startHref} className={`${styles.actionLink} ${styles.primaryBtn}`}>
+            Vào phòng học ngay
+            <ArrowRight size={16} />
           </Link>
 
           <button

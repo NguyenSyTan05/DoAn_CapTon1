@@ -1,14 +1,8 @@
 {
-  "venvPath": "../..",
-  "venv": ".venv",
-  "typeCheckingMode": "off",
-  "extraPaths": [
-    ".",
-    "../../.venv/Lib/site-packages",
-    ".venv/Lib/site-packages",
-    "../backend/.venv/Lib/site-packages"
-  ],
+  "typeCheckingMode": "basic",
   "pythonVersion": "3.11",
-  "reportMissingImports": "none",
+  "extraPaths": ["."],
+  "exclude": ["**/__pycache__", "**/.venv"],
+  "reportMissingImports": "warning",
   "reportMissingModuleSource": "none"
 }

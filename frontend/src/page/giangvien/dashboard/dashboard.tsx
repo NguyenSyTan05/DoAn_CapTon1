@@ -388,7 +388,14 @@ export default function DashboardPage() {
             </div>
 
             <div className={styles.engagementGauge}>
-              <div className={styles.scoreCircle}>
+              <div
+                className={styles.scoreCircle}
+                style={
+                  {
+                    "--score": `${Math.max(0, Math.min(100, dashboard.engagement.score ?? 0))}%`,
+                  } as React.CSSProperties
+                }
+              >
                 <span className={styles.scoreNumber}>
                   {dashboard.engagement.score === null
                     ? "--"

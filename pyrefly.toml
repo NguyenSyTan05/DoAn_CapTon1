@@ -1,12 +1,8 @@
 # Pyrefly config — DemoMidTerm-master
-python_interpreter = "../.venv/Scripts/python.exe"
 python_version = "3.11"
 search_path = [
   "backend",
-  "ai-service",
-  "../.venv/Lib/site-packages",
-  "backend/.venv/Lib/site-packages",
-  "ai-service/.venv/Lib/site-packages"
+  "ai-service"
 ]
 
 project-includes = ["backend/**", "ai-service/**"]
@@ -19,21 +15,6 @@ project-excludes = [
 
 [errors]
 missing-import = false
-bad-argument-type = false
-bad-return-type = false
-bad-assignment = false
-missing-attribute = false
-not-callable = false
-invalid-argument = false
-undefined-name = false
-unknown-name = false
-parse-error = false
-invalid-syntax = false
-missing-return = false
-bad-specialization = false
-unsupported-operand = false
-deprecated = false
-unnecessary-type-conversion = false
-import-cycle = false
-unbound-import = false
-unused-ignore = false
+parse-error = true
+invalid-syntax = true
+undefined-name = true

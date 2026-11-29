@@ -300,7 +300,7 @@ def upload_lecturer_session_material(session_id):
                 "lecturer_id": lecturer_id,
                 "file_name": original_filename,
                 "original_file_name": original_filename,
-                "mime_type": mimetypes.guess_type(original_filename)[0],
+                "mime_type": mimetypes.guess_type(original_filename)[0] or "application/octet-stream",
                 "file_extension": extension.lstrip("."),
                 "file_size": len(file_data),
                 "file_data": file_data,
@@ -310,12 +310,6 @@ def upload_lecturer_session_material(session_id):
         db.session.commit()
         material = _get_lecture_material(normalized_id)
         material = dict(material) if material else None
-        if (
-            material
-            and material["storageType"] == "URL"
-            and material["extension"] == "pdf"
-        ):
-            material["previewUrl"] = material["fileUrl"]
         return jsonify({"material": _serialize_lecture_material(material)}), 201
     except SQLAlchemyError:
         db.session.rollback()

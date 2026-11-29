@@ -3,34 +3,34 @@
 import { useState } from "react";
 import { NavLink, useNavigate } from "@/lib/router-compat";
 import {
-  LuActivity,
-  LuBookOpen,
-  LuChevronLeft,
-  LuClipboardList,
-  LuLayoutDashboard,
-  LuMenu,
-  LuUsersRound,
-} from "react-icons/lu";
-import { Lock } from "lucide-react";
+  Activity,
+  BookOpen,
+  ChevronLeft,
+  ClipboardList,
+  LayoutDashboard,
+  Lock,
+  Menu,
+  UsersRound,
+} from "lucide-react";
 import styles from "./dashboard.module.css";
 
 const NAV_ITEMS = [
-  { label: "Dashboard", href: "/admin", icon: LuLayoutDashboard, end: true },
+  { label: "Dashboard", href: "/admin", icon: LayoutDashboard, end: true },
   {
     label: "Quản lý người dùng",
     href: "/admin/users",
-    icon: LuUsersRound,
+    icon: UsersRound,
   },
-  { label: "Ghi log", href: "/admin/logs", icon: LuClipboardList },
+  { label: "Ghi log", href: "/admin/logs", icon: ClipboardList },
   {
     label: "Mức độ tương tác",
     href: "/admin/engagement",
-    icon: LuActivity,
+    icon: Activity,
   },
   {
     label: "Quản lý danh sách lớp",
     href: "/admin/classes",
-    icon: LuBookOpen,
+    icon: BookOpen,
   },
   {
     label: "Đổi mật khẩu",
@@ -69,9 +69,9 @@ export default function AdminSidebar() {
           onClick={() => setIsCollapsed((collapsed) => !collapsed)}
         >
           {isCollapsed ? (
-            <LuMenu size={20} aria-hidden="true" />
+            <Menu size={20} aria-hidden="true" />
           ) : (
-            <LuChevronLeft size={20} aria-hidden="true" />
+            <ChevronLeft size={20} aria-hidden="true" />
           )}
         </button>
       </div>

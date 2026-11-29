@@ -1,34 +1,29 @@
 @import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap');
 
-html, body {
-  margin: 0;
-  padding: 0;
-}
-
 .container {
   min-height: 100vh;
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #070b1c;
+  background-color: var(--dark-bg-canvas, #0b1120);
   padding: 2rem 1rem;
   box-sizing: border-box;
   font-family: 'Inter', sans-serif;
-  color: #CAC3D8;
+  color: var(--dark-text-secondary, #cbd5e1);
 }
 
 .card {
   position: relative;
   width: 100%;
   max-width: 26rem;
-  background-color: rgba(19, 19, 20, 0.45);
+  background-color: rgba(15, 23, 42, 0.92);
   backdrop-filter: blur(14px);
-  border: 1px solid rgba(124, 92, 252, 0.14);
+  border: 1px solid #334155;
   border-radius: 1.25rem;
   padding: 2rem 2.1rem 1.9rem;
   box-sizing: border-box;
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .closeBtn {
@@ -117,12 +112,12 @@ html, body {
 }
 
 .input::placeholder {
-  color: #5e6389;
+  color: #94a3b8;
 }
 
 .input:focus {
-  border-color: #7C5CFC;
-  background-color: rgba(124, 92, 252, 0.08);
+  border-color: #3b82f6;
+  background-color: rgba(37, 99, 235, 0.12);
 }
 
 .inputToggle {
@@ -157,13 +152,13 @@ html, body {
   margin-top: 0.15rem;
   width: 0.95rem;
   height: 0.95rem;
-  accent-color: #7C5CFC;
+  accent-color: #2563eb;
   flex-shrink: 0;
   cursor: pointer;
 }
 
 .link {
-  color: #4CD6FB;
+  color: #60a5fa;
   text-decoration: none;
   font-weight: 500;
 }
@@ -192,17 +187,17 @@ html, body {
   border-radius: 999px;
   padding: 0.7rem 1.9rem;
   font-family: 'Inter', sans-serif;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: #ffffff;
-  background: linear-gradient(135deg, #7C5CFC 0%, #4CD6FB 100%);
+  background: #2563eb;
   cursor: pointer;
-  transition: filter 0.15s ease, transform 0.1s ease;
+  transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
 .submitBtn:hover {
-  filter: brightness(1.08);
+  background: #1d4ed8;
 }
 
 .submitBtn:active {
@@ -308,7 +303,7 @@ html, body {
 }
 
 .stepActive {
-  background: linear-gradient(135deg, #7c5cfc 0%, #4cd6fb 100%);
+  background: #2563eb;
 }
 
 .stepLabel {

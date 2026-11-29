@@ -107,7 +107,7 @@
 .usernameCell { font-weight: 500; }
 
 .statusBadge { display: inline-flex; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
-.statusActive { background: var(--success-soft); color: var(--success); }
+.statusActive { background: #dcfce7; color: #15803d; }
 .statusInactive, .statusNotActivated { background: #eef0f4; color: var(--text-muted); }
 .statusBanned, .statusLocked { background: var(--danger-soft); color: var(--danger); }
 .statusPending { background: var(--pending-soft); color: var(--pending); }

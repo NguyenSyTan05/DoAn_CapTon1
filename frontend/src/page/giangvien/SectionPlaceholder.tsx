@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
 import { ExternalLink, Layers, MessageSquare, Reply, Save, Sparkles } from "lucide-react";
 import LecturerLayout from "./layoutGV";
-import LessonSummaryPage from "../summary/LessonSummaryPage";
 import ChangePasswordCard from "../../components/shell/ChangePasswordCard";
 import api from "../../services/api";
 import { aiFetch } from "../../lib/ai";
@@ -209,14 +208,6 @@ export default function SectionPlaceholder() {
 
   if (!info) notFound();
 
-  if (section === "summary") {
-    return (
-      <LecturerLayout>
-        <LessonSummaryPage mode="lecturer" />
-      </LecturerLayout>
-    );
-  }
-
   if (section === "profile") {
     return (
       <LecturerLayout>
@@ -273,6 +264,50 @@ export default function SectionPlaceholder() {
           <div style={{ background: "#fff", padding: 20, borderRadius: 14, border: "1px solid #e2e8f0" }}>
             Chưa có phiên học nào. Hãy tạo lớp tại mục <strong>My Classes</strong> trước.
           </div>
+        ) : section === "sessions" ? (
+          <section style={{ background: "#fff", padding: 22, borderRadius: 14, border: "1px solid #e2e8f0" }}>
+            <h3 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}>
+              <Layers size={18} color="#2563eb" /> Danh sách phiên học ({sessions.length})
+            </h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {sessions.map((s) => (
+                <div
+                  key={s.id}
+                  style={{
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 10,
+                    padding: "12px 14px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <strong>{s.classCode} — {s.title}</strong>
+                    <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>Trạng thái: {s.status}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/giangvien/classroom/${encodeURIComponent(s.id)}`)}
+                    style={{
+                      background: "#2563eb",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: 8,
+                      padding: "7px 14px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontSize: 13,
+                    }}
+                  >
+                    Mở chi tiết phiên
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
         ) : section === "answers" ? (
           <section style={{ background: "#fff", padding: 22, borderRadius: 14, border: "1px solid #e2e8f0" }}>
             <h3 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}>

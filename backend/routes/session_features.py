@@ -16,7 +16,7 @@ from uuid import UUID
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt, get_jwt_identity, jwt_required
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from auth_utils import (
     LECTURER_REQUIRED_MESSAGE,
@@ -272,6 +272,7 @@ def student_list_quick_questions(session_id: str):
                 LEFT JOIN quick_question_options o
                     ON o.quick_question_id = q.quick_question_id
                 WHERE q.session_id = CAST(:session_id AS uuid)
+                  AND q.is_published = TRUE
                 ORDER BY q.created_at DESC, o.option_order ASC
                 """
             ),
@@ -391,7 +392,7 @@ def student_respond_quick_question(session_id: str, question_id: str):
         q_row = db.session.execute(
             text(
                 """
-                SELECT quick_question_id::text AS id, question_type, question_payload
+                SELECT quick_question_id::text AS id, question_type, question_payload, is_published, closed_at
                 FROM quick_questions
                 WHERE quick_question_id = CAST(:qid AS uuid)
                   AND session_id = CAST(:session_id AS uuid)
@@ -399,8 +400,10 @@ def student_respond_quick_question(session_id: str, question_id: str):
             ),
             {"qid": norm_qid, "session_id": norm_sid},
         ).mappings().first()
-        if not q_row:
+        if not q_row or not q_row["is_published"]:
             return jsonify({"message": "Không tìm thấy câu hỏi trong buổi học này."}), 404
+        if q_row["closed_at"] is not None:
+            return jsonify({"message": "Câu hỏi này đã đóng, không thể nộp câu trả lời."}), 409
 
         q_type = q_row["question_type"]
         payload = _parse_json_field(q_row["question_payload"])
@@ -518,6 +521,21 @@ def student_respond_quick_question(session_id: str, question_id: str):
                 raise SQLAlchemyError("Missing student_session row after upsert")
             student_session_id = ss_row["id"]
 
+        if q_type in ("MULTIPLE_CHOICE", "TRUE_FALSE", "ORDERING", "MATCHING"):
+            existing_resp = db.session.execute(
+                text(
+                    """
+                    SELECT 1 FROM quick_question_responses
+                    WHERE quick_question_id = CAST(:qid AS uuid)
+                      AND student_session_id = CAST(:ssid AS uuid)
+                    LIMIT 1
+                    """
+                ),
+                {"qid": norm_qid, "ssid": student_session_id},
+            ).scalar_one_or_none()
+            if existing_resp is not None:
+                return jsonify({"message": "Bạn đã nộp câu trả lời cho câu hỏi này và không thể sửa lại."}), 409
+
         db.session.execute(
             text(
                 """
@@ -579,7 +597,10 @@ def submit_session_feedback(session_id: str):
         return jsonify({"message": "Dữ liệu đánh giá không hợp lệ."}), 400
 
     rating = body.get("rating")
-    comment = (body.get("comment") or "").strip()
+    raw_comment = body.get("comment")
+    if raw_comment is not None and not isinstance(raw_comment, str):
+        return jsonify({"message": "Nhận xét phải là chuỗi ký tự."}), 400
+    comment = (raw_comment or "").strip()
     if not isinstance(rating, int) or isinstance(rating, bool) or not 1 <= rating <= 5:
         return jsonify({"message": "Điểm đánh giá phải từ 1 đến 5 sao."}), 400
     if len(comment) > 1000:
@@ -723,6 +744,98 @@ def submit_session_feedback(session_id: str):
         return jsonify({"message": "Không thể gửi đánh giá lúc này."}), 500
 
 
+@session_features_bp.route("/sessions/<session_id>/feedback", methods=["GET"])
+@jwt_required()
+def list_session_feedback(session_id: str):
+    norm_sid = _parse_uuid(session_id)
+    if not norm_sid:
+        return jsonify({"message": "Mã phiên học không hợp lệ."}), 400
+
+    role = get_jwt().get("role")
+    email = get_jwt_identity()
+    if not isinstance(email, str) or not email:
+        return jsonify({"message": "Phiên đăng nhập không hợp lệ."}), 401
+
+    try:
+        if role == LECTURER_ROLE:
+            owns = db.session.execute(
+                text(
+                    """
+                    SELECT 1
+                    FROM sessions s
+                    JOIN classes c ON c.class_id = s.class_id
+                    JOIN lecturers l ON l.lecturer_id = c.lecturer_id
+                    WHERE s.session_id = CAST(:sid AS uuid)
+                      AND lower(l.email) = lower(:email)
+                      AND l.is_active = TRUE
+                    LIMIT 1
+                    """
+                ),
+                {"sid": norm_sid, "email": email},
+            ).scalar_one_or_none()
+            if not owns:
+                return jsonify({"message": "Bạn không có quyền xem phản hồi phiên học này."}), 403
+        elif role == "admin":
+            active_admin = db.session.execute(
+                text("SELECT is_active FROM admins WHERE lower(email) = lower(:email) LIMIT 1"),
+                {"email": email},
+            ).scalar_one_or_none()
+            if active_admin is not True:
+                return jsonify({"message": "Tài khoản quản trị không hợp lệ."}), 403
+        elif role in STUDENT_ROLES:
+            student = _active_student_by_email(email)
+            if not student or not _student_member_session(norm_sid, student["id"]):
+                return jsonify({"message": "Bạn không thuộc lớp của phiên học này."}), 403
+        else:
+            return jsonify({"message": "Vai trò không hợp lệ."}), 403
+
+        rows = db.session.execute(
+            text(
+                """
+                SELECT
+                    sf.feedback_id::text AS id,
+                    sf.respondent_role AS "respondentRole",
+                    sf.rating,
+                    sf.feedback_text AS comment,
+                    sf.created_at AS "createdAt",
+                    COALESCE(st.full_name, lt.full_name, 'Ẩn danh') AS "respondentName"
+                FROM session_feedback sf
+                LEFT JOIN students st ON st.student_id = sf.student_id
+                LEFT JOIN lecturers lt ON lt.lecturer_id = sf.lecturer_id
+                WHERE sf.session_id = CAST(:sid AS uuid)
+                ORDER BY sf.created_at DESC
+                LIMIT 200
+                """
+            ),
+            {"sid": norm_sid},
+        ).mappings().all()
+
+        ratings = [int(r["rating"]) for r in rows if r["rating"] is not None]
+        avg_rating = round(sum(ratings) / len(ratings), 2) if ratings else None
+        return jsonify(
+            {
+                "sessionId": norm_sid,
+                "total": len(rows),
+                "averageRating": avg_rating,
+                "items": [
+                    {
+                        "id": r["id"],
+                        "respondentRole": r["respondentRole"],
+                        "respondentName": r["respondentName"],
+                        "rating": r["rating"],
+                        "comment": r["comment"] or "",
+                        "createdAt": _iso(r["createdAt"]),
+                    }
+                    for r in rows
+                ],
+            }
+        ), 200
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Failed to list session feedback")
+        return jsonify({"message": "Không thể tải danh sách phản hồi."}), 500
+
+
 # =====================================================================
 # 4. Hồ sơ cá nhân Giảng viên (`/giangvien/profile`)
 # =====================================================================
@@ -814,7 +927,10 @@ def update_lecturer_profile():
                 },
             }
         )
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"message": "Không thể cập nhật hồ sơ (số điện thoại đã được sử dụng)."}), 409
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception("Failed to update lecturer profile")
-        return jsonify({"message": "Không thể cập nhật hồ sơ (kiểm tra trùng số điện thoại)."}), 409
+        return jsonify({"message": "Không thể cập nhật hồ sơ lúc này."}), 500

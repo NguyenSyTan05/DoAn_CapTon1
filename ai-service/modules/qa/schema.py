@@ -13,7 +13,7 @@ modules/question_clustering/semantic_question_aggregator.py.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 # ---------------------------------------------------------------------------
@@ -35,10 +35,10 @@ class QuestionListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class AnswerRequest(BaseModel):
-    representative_id: str
-    representative_text: str
-    total_count: int
-    answer_text: str
+    representative_id: str = Field(min_length=1)
+    representative_text: str = Field(min_length=1)
+    total_count: int = Field(ge=1)
+    answer_text: str = Field(min_length=1, max_length=4000)
 
 
 class AnswerOutput(BaseModel):

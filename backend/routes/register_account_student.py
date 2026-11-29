@@ -1,3 +1,4 @@
+import os
 import re
 
 from flask import Blueprint, current_app, jsonify, request
@@ -8,6 +9,7 @@ from werkzeug.security import generate_password_hash
 from account_service import account_email_exists
 from email_utils import is_valid_email_format
 from extensions import db
+from routes.password_management import COMMON_PASSWORDS
 from verification_service import consume_otp_challenge, load_otp_challenge
 from request_limits import request_limit_exceeded
 
@@ -25,12 +27,9 @@ def register_account():
     full_name_value = payload.get("fullName", "")
     email_value = payload.get("email", "")
     password = payload.get("password", "")
-    # Đăng ký công khai luôn tạo tài khoản SINH VIÊN, bỏ qua "role" client gửi lên.
-    # Giảng viên/admin do quản trị viên tạo.
-    role = "student"
+    # Đăng ký công khai luôn tạo tài khoản SINH VIÊN; giảng viên/admin do quản trị viên tạo.
     challenge_id = payload.get("challengeId")
     student_code = payload.get("studentCode", "")
-    lecturer_code = payload.get("lecturerCode", "")
 
     if not isinstance(full_name_value, str):
         return jsonify({"message": "Enter a valid full name."}), 400
@@ -39,13 +38,13 @@ def register_account():
         return jsonify({"message": "Enter a valid email address."}), 400
     if not is_valid_email_format(email_value):
         return jsonify({"message": "Enter a valid email address."}), 400
-    email = email_value.lower()
+    email = email_value.strip().lower()
     if not full_name or len(full_name) > 100:
         return jsonify({"message": "Enter a valid full name (maximum 100 characters)."}), 400
-    if role not in ("student", "lecturer"):
-        return jsonify({"message": "Select a valid account role."}), 400
     if not isinstance(password, str) or not 8 <= len(password) <= 64:
         return jsonify({"message": "Password must contain 8 to 64 characters."}), 400
+    if re.search(r"\s", password):
+        return jsonify({"message": "Password must not contain whitespace."}), 400
     password_rules = (
         (r"[A-Z]", "Password must contain an uppercase letter."),
         (r"[a-z]", "Password must contain a lowercase letter."),
@@ -55,32 +54,18 @@ def register_account():
     for pattern, message in password_rules:
         if not re.search(pattern, password):
             return jsonify({"message": message}), 400
-    common_passwords = {
-        "password", "password1", "password123", "password123!", "qwerty123",
-        "admin123", "welcome1", "letmein123", "iloveyou1", "abc12345",
-        "12345678", "123456789", "qwerty123!", "student123!",
-    }
-    if password.casefold() in common_passwords:
+    if password.casefold() in COMMON_PASSWORDS:
         return jsonify({"message": "Choose a less common password."}), 400
     if password != payload.get("confirmPassword"):
         return jsonify({"message": "Passwords do not match."}), 400
-    if role == "student" and (
-        not isinstance(student_code, str)
-        or not re.fullmatch(r"\d{11}", student_code)
-    ):
+    if not isinstance(student_code, str) or not re.fullmatch(r"\d{11}", student_code):
         return jsonify({"message": "Student ID must contain exactly 11 digits."}), 400
-    if role == "lecturer" and (
-        not isinstance(lecturer_code, str)
-        or not re.fullmatch(r"[A-Za-z0-9]{1,30}", lecturer_code)
-    ):
-        return jsonify({
-            "message": "Lecturer ID must contain 1 to 30 letters or digits."
-        }), 400
-    if role == "lecturer":
-        lecturer_code = lecturer_code.upper()
 
-    # Hỗ trợ đăng ký trực tiếp không bắt buộc OTP Gmail; chỉ kiểm tra nếu client có gửi challengeId
+    # Đặt REQUIRE_REGISTER_OTP=1 trong môi trường production để bắt buộc xác minh OTP email.
+    require_otp = os.getenv("REQUIRE_REGISTER_OTP", "0").strip().lower() in ("1", "true", "yes")
     has_challenge = isinstance(challenge_id, str) and bool(challenge_id.strip())
+    if require_otp and not has_challenge:
+        return jsonify({"message": "Vui lòng xác minh email qua mã OTP trước khi đăng ký."}), 400
     if has_challenge:
         if len(challenge_id) > 128:
             return jsonify({"message": "Phiên xác thực không hợp lệ."}), 400
@@ -98,70 +83,32 @@ def register_account():
             text("SELECT pg_advisory_xact_lock(hashtextextended(:email, 0))"),
             {"email": email},
         )
-        if role == "lecturer":
-            db.session.execute(
-                text(
-                    "SELECT pg_advisory_xact_lock(hashtextextended(:lecturer_code, 0))"
-                ),
-                {"lecturer_code": f"lecturer-code:{lecturer_code.lower()}"},
-            )
         if account_email_exists(email):
             db.session.rollback()
             return jsonify({"message": "Email này đã có tài khoản ClassBridge. Vui lòng đăng nhập."}), 409
 
-        if role == "student":
-            code_exists = db.session.execute(
-                text("SELECT EXISTS (SELECT 1 FROM students WHERE student_code = :code)"),
-                {"code": student_code},
-            ).scalar_one()
-            if code_exists:
-                db.session.rollback()
-                return jsonify({"message": "Mã số sinh viên này đã được đăng ký."}), 409
+        code_exists = db.session.execute(
+            text("SELECT EXISTS (SELECT 1 FROM students WHERE student_code = :code)"),
+            {"code": student_code},
+        ).scalar_one()
+        if code_exists:
+            db.session.rollback()
+            return jsonify({"message": "Mã số sinh viên này đã được đăng ký."}), 409
 
-            db.session.execute(
-                text(
-                    """
-                    INSERT INTO students (student_code, full_name, email, password_hash)
-                    VALUES (:student_code, :full_name, :email, :password_hash)
-                    """
-                ),
-                {
-                    "student_code": student_code,
-                    "full_name": full_name,
-                    "email": email,
-                    "password_hash": generate_password_hash(password),
-                },
-            )
-        else:
-            code_exists = db.session.execute(
-                text(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM lecturers
-                        WHERE lower(lecturer_code) = lower(:code)
-                    )
-                    """
-                ),
-                {"code": lecturer_code},
-            ).scalar_one()
-            if code_exists:
-                db.session.rollback()
-                return jsonify({"message": "This lecturer ID is already registered."}), 409
-
-            db.session.execute(
-                text(
-                    """
-                    INSERT INTO lecturers (lecturer_code, full_name, email, password_hash)
-                    VALUES (:lecturer_code, :full_name, :email, :password_hash)
-                    """
-                ),
-                {
-                    "lecturer_code": lecturer_code,
-                    "full_name": full_name,
-                    "email": email,
-                    "password_hash": generate_password_hash(password),
-                },
-            )
+        db.session.execute(
+            text(
+                """
+                INSERT INTO students (student_code, full_name, email, password_hash)
+                VALUES (:student_code, :full_name, :email, :password_hash)
+                """
+            ),
+            {
+                "student_code": student_code,
+                "full_name": full_name,
+                "email": email,
+                "password_hash": generate_password_hash(password),
+            },
+        )
 
         db.session.commit()
     except IntegrityError:

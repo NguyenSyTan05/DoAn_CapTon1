@@ -22,25 +22,25 @@ ClassBridge provides live lecture transcription, real-time translation, semantic
 
 | Feature | Description |
 |---------|-------------|
-| Live transcription | Whisper (CTranslate2) converts lecturer audio to text in real time |
-| EN ↔ VI translation | NLLB-200 (ctranslate2) translates every utterance bidirectionally |
-| Semantic Q&A clustering | MiniLM-L12-v2 embeds student questions; DBSCAN groups duplicates |
-| RAG chatbot | Students ask about slide content; MiniLM + Qdrant retrieves grounded answers |
-| Lesson summary | Hybrid extractive + optional LLM overview with comprehension heatmap |
+| Live transcription | Faster-Whisper (CTranslate2) converts lecturer audio to text in real time |
+| EN ↔ VI translation | NLLB-200 (HuggingFace Transformers) translates every utterance bidirectionally |
+| Semantic Q&A clustering | MiniLM-L12-v2 embeds student questions; `ThresholdGraphClustering` (`connected_components`) groups duplicates |
+| RAG chatbot | Students ask about slide content & transcripts; MiniLM + Qdrant retrieves grounded answers |
+| Lesson summary | Hybrid extractive + optional OpenAI/Ollama LLM overview with comprehension heatmap |
 | Audit log | Every API request is recorded in `audit_logs` with actor role, IP, and JSONB details |
 
 ### Tech Stack
 
 | Layer | Technology | Version |
 |-------|-----------|---------|
-| Backend API | Python + Flask + Flask-JWT-Extended + Flask-SQLAlchemy | Python ≥ 3.11, Flask ≥ 3.0 |
+| Backend API | Python + Flask + Flask-JWT-Extended + Flask-SQLAlchemy | Python ≥ 3.11, Flask ≥ 3.1 |
 | AI Service | Python + FastAPI + Uvicorn | Python ≥ 3.11, FastAPI ≥ 0.115 |
 | Database | PostgreSQL | ≥ 15 |
 | Vector DB | Qdrant | ≥ 1.12 |
-| Whisper runtime | CTranslate2 | ≥ 4.x |
-| Translation | NLLB-200 via ctranslate2 | — |
+| Whisper runtime | faster-whisper / CTranslate2 | ≥ 1.1 |
+| Translation | NLLB-200 via HuggingFace Transformers + PyTorch | — |
 | Embedding | sentence-transformers MiniLM-L12-v2 | — |
-| Frontend | React + TypeScript | Node.js ≥ 18 |
+| Frontend | Next.js 16 (App Router) + React 19 + TypeScript | Node.js ≥ 20 |
 
 ---
 
@@ -212,11 +212,12 @@ cp .env.example .env   # then edit — see table below
 
 | Variable | Required | Default | Example / Notes |
 |----------|----------|---------|-----------------|
-| `SECRET_KEY` | ✅ | — | **Must match** backend `SECRET_KEY` exactly |
-| `FLASK_API_URL` | ✅ | — | `http://localhost:5000` |
-| `AI_AUTH_MODE` | — | `jwt` | `jwt` or `internal` |
-| `QDRANT_URL` | — | — | `http://localhost:6333` — omit to disable Qdrant |
-| `AI_STORAGE_BACKEND` | — | `local` | `local` or `s3` |
+| `SECRET_KEY` | ✅ | — | **Must match** backend `SECRET_KEY` exactly (`>= 32` chars) |
+| `FLASK_API_URL` | ✅ | `http://127.0.0.1:5000` | Flask backend URL for room-access verification & gateway proxy |
+| `AI_AUTH_MODE` | — | `enforce` | `enforce` (JWT + room check) or `off` (local dev/test only) |
+| `QDRANT_URL` | — | `http://127.0.0.1:6333` | Omit to use in-memory vector search only |
+| `AI_STORAGE_BACKEND` | — | `memory` | `memory` (RAM + local JSON) or `postgres` (PostgreSQL write-through) |
+| `RAG_SIMILARITY_THRESHOLD` | — | `0.32` | Minimum confidence threshold for grounded RAG answers |
 | `SUMMARY_LLM_BASE_URL` | — | — | `http://127.0.0.1:11434/v1` (Ollama) for LLM-enhanced summaries |
 | `SUMMARY_LLM_MODEL` | — | `qwen2.5:7b` | Any OpenAI-compatible model name |
 | `SUMMARY_LLM_API_KEY` | — | `ollama` | API key for external LLM provider |
@@ -228,8 +229,8 @@ cp .env.example .env   # then edit — see table below
 cd ../frontend
 npm install
 cp .env.example .env.local
-# Set VITE_API_URL=http://localhost:5000
-# Set VITE_AI_URL=http://localhost:8000
+# Set NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:5000
+# Set NEXT_PUBLIC_AI_URL=http://127.0.0.1:8000
 ```
 
 ---
@@ -286,50 +287,40 @@ cd frontend && npm run test
 
 **Request**
 ```json
-{ "login": "user@example.com", "password": "s3cur3P@ss" }
+{ "email": "user@example.com", "password": "s3cur3P@ss" }
 ```
 
 **Response `200`**
 ```json
 {
-  "success": true,
   "access_token": "eyJ...",
-  "user": { "id": "uuid", "email": "user@example.com", "full_name": "Nguyễn Văn A", "role": "sinh_vien" }
+  "user": { "email": "user@example.com", "full_name": "Nguyễn Văn A", "role": "sinh_vien" }
 }
 ```
-
-**Response `401`** `{ "success": false, "message": "Sai thông tin đăng nhập hoặc tài khoản chưa kích hoạt." }`
 
 ---
 
 #### `POST /auth/logout`
 **Headers:** `Authorization: Bearer <token>`  
-**Response `200`** `{ "success": true, "message": "Đã đăng xuất." }`
+**Response `200`** `{ "message": "Logged out successfully." }`
 
 ---
 
 #### `POST /auth/change-password`
 **Headers:** `Authorization: Bearer <token>`  
-**Request** `{ "current_password": "old", "new_password": "newStr0ng!" }`  
-**Response `200`** `{ "success": true, "message": "Mật khẩu đã được cập nhật." }`
+**Request** `{ "currentPassword": "old", "newPassword": "newStr0ng!", "confirmPassword": "newStr0ng!" }`  
+**Response `200`** `{ "message": "Đổi mật khẩu thành công." }`
 
 ---
 
 #### `POST /auth/password/forgot/send`
-**Request** `{ "email": "user@example.com" }`  
-**Response `200`** `{ "success": true, "message": "OTP đã được gửi đến email." }`
-
----
+**Request** `{ "email": "user@example.com" }`
 
 #### `POST /auth/password/forgot/verify`
-**Request** `{ "email": "user@example.com", "otp": "1234" }`  
-**Response `200`** `{ "success": true, "reset_token": "uuid" }`
-
----
+**Request** `{ "challengeId": "uuid", "selectedNumber": 42 }`
 
 #### `POST /auth/password/forgot/reset`
-**Request** `{ "reset_token": "uuid", "new_password": "newStr0ng!" }`  
-**Response `200`** `{ "success": true, "message": "Mật khẩu đã được đặt lại thành công." }`
+**Request** `{ "email": "user@example.com", "challengeId": "uuid", "resetToken": "uuid", "password": "newStr0ng!", "confirmPassword": "newStr0ng!" }`
 
 ---
 
@@ -344,13 +335,12 @@ cd frontend && npm run test
 
 ### AI Service — Summary
 
-#### `POST /api/summary/generate`
+#### `POST /api/v1/summaries/generate?session=<session_id>`
 **Headers:** `Authorization: Bearer <token>`
 
 **Request**
 ```json
 {
-  "session_id": "uuid",
   "lesson_title": "Deadlock & Starvation",
   "lecturer_notes": "Nhấn mạnh ví dụ dining philosophers"
 }
@@ -362,24 +352,15 @@ cd frontend && npm run test
 
 ### AI Service — Q&A Clustering
 
-#### `POST /api/clustering/aggregate`
+#### `POST /api/v1/questions/aggregate`
+**Headers:** `Authorization: Bearer <token>`
 
 **Request**
 ```json
 {
-  "session_id": "uuid",
   "questions": [
-    { "id": "q1", "text": "Deadlock là gì?", "timestamp": "00:12:30" },
-    { "id": "q2", "text": "Bế tắc xảy ra khi nào?", "timestamp": "00:12:45" }
-  ]
-}
-```
-
-**Response `200`**
-```json
-{
-  "clusters": [
-    { "representative_id": "q1", "representative_text": "Deadlock là gì?", "total_count": 2, "member_ids": ["q1","q2"] }
+    { "id": "q1", "text": "Deadlock là gì?", "timestamp": "2026-11-28T10:12:30Z" },
+    { "id": "q2", "text": "Bế tắc xảy ra khi nào?", "timestamp": "2026-11-28T10:12:45Z" }
   ]
 }
 ```
@@ -388,15 +369,13 @@ cd frontend && npm run test
 
 ### AI Service — RAG Chatbot
 
-#### `POST /api/chatbot/ask`
+#### `POST /api/v1/chatbot/ask?session=<session_id>`
+**Headers:** `Authorization: Bearer <token>`
 
 **Request**
 ```json
 {
-  "session_id": "uuid",
-  "question": "Điều kiện nào dẫn đến deadlock?",
-  "slide_texts": { "1": "...", "3": "..." },
-  "transcript_items": [{ "vi": "...", "en": "...", "timestamp": "00:05:00" }]
+  "question": "Điều kiện nào dẫn đến deadlock?"
 }
 ```
 
@@ -404,6 +383,7 @@ cd frontend && npm run test
 ```json
 {
   "message_id": "uuid",
+  "question": "Điều kiện nào dẫn đến deadlock?",
   "answer": "Dựa trên học liệu...\n• [Slide #3]: ...",
   "status": "ANSWERED",
   "confidence": 0.72,
@@ -416,19 +396,10 @@ cd frontend && npm run test
 
 ### AI Service — Live Translation (WebSocket)
 
-#### `WS /ws/live-translate/{session_id}`
+#### `WS /api/v1/ws/live-translate?session=<session_id>&token=<jwt>&role=lecturer|viewer`
 
-Send raw 16-bit PCM audio at 16 kHz mono (binary frames).  
-Receive JSON translation segments:
-```json
-{
-  "segment_id": "uuid",
-  "original_text": "Let's look at the first condition...",
-  "source_lang": "en",
-  "translated_text": "Hãy xem xét điều kiện đầu tiên...",
-  "timestamp": "00:03:17"
-}
-```
+Send raw 16-bit/32-bit PCM audio at 16 kHz mono (binary frames).  
+Receive JSON translation segments (`final` / `translation` / `result`).
 
 ---
 

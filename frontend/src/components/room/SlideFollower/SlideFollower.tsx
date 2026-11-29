@@ -84,8 +84,8 @@ export default function SlideFollower() {
           console.warn('Slide WebSocket parse error:', err);
         }
       };
-      ws.onclose = () => {
-        if (!closed) reconnectTimer = window.setTimeout(connect, RECONNECT_MS);
+      ws.onclose = (ev) => {
+        if (!closed && ev.code !== 1008) reconnectTimer = window.setTimeout(connect, RECONNECT_MS);
       };
     };
     connect();

@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from core.auth import ANY_MEMBER, STUDENT_OR_LECTURER, RoomAccess, require_room_access
-from core.batcher import idempotency_store, parse_budget_ms
+from core.batcher import DynamicBatcher, idempotency_store, parse_budget_ms
 from core.governor import governor
 from core.guardrails import inspect_prompt_injection
 from core.pii_masker import mask_pii
@@ -28,7 +28,7 @@ from modules.rag_chatbot.schema import (
     ChatbotEscalateResponse,
     ChatbotHistoryResponse,
 )
-from modules.rag_chatbot.service import RAGChatbotService
+from modules.rag_chatbot.service import RAGChatbotService, _content_hash
 from modules.summary.summarizer import load_session_transcript_items
 
 router = APIRouter()
@@ -74,7 +74,25 @@ async def ask_lecture_chatbot(
     )
     aggregator = getattr(request.app.state, "aggregator", None)
     emb_model = getattr(aggregator, "embedding_model", None)
+    batcher: DynamicBatcher | None = getattr(request.app.state, "embedding_batcher", None)
     rag_service: RAGChatbotService = request.app.state.rag_service
+
+    query_vec = None
+    doc_vecs = None
+    if batcher is not None:
+        chunks = await asyncio.to_thread(
+            rag_service.build_session_chunks, access.session, slide_texts, transcripts
+        )
+        if chunks:
+            content_key = _content_hash(slide_texts, transcripts)
+            doc_vecs = rag_service.get_cached_doc_vectors(access.session, content_key)
+            if doc_vecs is None:
+                all_vecs = await batcher.submit([clean_q] + [c.text for c in chunks], budget_ms=budget_ms)
+                query_vec = all_vecs[0]
+                doc_vecs = all_vecs[1:]
+                rag_service.set_cached_doc_vectors(access.session, content_key, doc_vecs)
+            else:
+                query_vec = (await batcher.submit([clean_q], budget_ms=budget_ms))[0]
 
     coro = asyncio.to_thread(
         rag_service.answer_question,
@@ -84,6 +102,8 @@ async def ask_lecture_chatbot(
         slide_texts=slide_texts,
         transcript_items=transcripts,
         embedding_model=emb_model,
+        query_vec=query_vec,
+        doc_vecs=doc_vecs,
     )
     if budget_ms is not None:
         try:

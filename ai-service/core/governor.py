@@ -13,18 +13,21 @@ from __future__ import annotations
 import math
 import os
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any
 
 _KILL_SWITCH_FILE = Path(__file__).resolve().parent.parent / "transcripts" / "kill_switch.flag"
+_MAX_TRACKED_SESSIONS = 1024
 
 
 class ExecutionGovernor:
-    def __init__(self, session_token_budget: int = 40_000) -> None:
+    def __init__(self, session_token_budget: int | None = None) -> None:
+        if session_token_budget is None:
+            session_token_budget = int(os.getenv("AI_SESSION_TOKEN_BUDGET", "40000") or 40000)
         self._budget = max(1000, session_token_budget)
         self._lock = threading.Lock()
-        self._session_tokens: dict[str, int] = {}
+        self._session_tokens: OrderedDict[str, int] = OrderedDict()
         self._latencies_ms: deque[float] = deque(maxlen=1000)
         self.total_requests: int = 0
         self.pii_redactions: int = 0
@@ -46,6 +49,9 @@ class ExecutionGovernor:
             if used + estimated_tokens > self._budget:
                 return False
             self._session_tokens[session] = used + max(1, estimated_tokens)
+            self._session_tokens.move_to_end(session)
+            while len(self._session_tokens) > _MAX_TRACKED_SESSIONS:
+                self._session_tokens.popitem(last=False)
             return True
 
     def record_latency(self, duration_ms: float) -> None:

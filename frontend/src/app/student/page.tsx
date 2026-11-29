@@ -1,5 +1,5 @@
-import StudentClassroom from "../../page/sinhvien/Classroom";
+import { redirect } from "next/navigation";
 
-export default function Page() {
-  return <StudentClassroom />;
+export default function LegacyStudentRoute() {
+  redirect("/sinhvien");
 }

@@ -49,6 +49,7 @@ jobs:
           python-version: "3.11"
       - name: Kiểm tra cú pháp & Drift Meter
         run: |
+          pip install numpy pydantic
           python -m compileall -q ai-service/main.py ai-service/core ai-service/modules
           python ai-service/scripts/drift_meter.py
 

@@ -315,7 +315,7 @@ export default function LecturerQuestionPage() {
               <button
                 type="button"
                 key={type.id}
-                className={`${styles.typeCard} ${type.id === questionType ? styles.typeActive : ""}`}
+                className={`${styles.typeCard} ${type.id === questionType ? styles.typeCardActive : ""}`}
                 onClick={() => selectType(type.id)}
               >
                 <strong>{type.name}</strong><span>{type.description}</span>

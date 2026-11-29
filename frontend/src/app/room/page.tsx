@@ -7,11 +7,11 @@ import { useRouter } from 'next/navigation';
 import authService from '../../services/auth.service';
 import { useStudentSession } from '../../page/sinhvien/useStudentSession';
 import Header from '../../components/layout/Header/Header';
-import Message from '../../components/room/Message/Meesage';
+import Message from '../../components/room/Message/Message';
 import QAToast from '../../components/room/QAToast/QAToast';
 import Transcript from '../../components/room/Transcript/Transcript';
 import UserParticipant from '../../components/room/UserParticipant/UserParticipant';
-import BottomControles from '../../components/layout/BottomControles/BottomControles';
+import BottomControls from '../../components/layout/BottomControls/BottomControls';
 import { aiFetch, aiWsUrl, currentSession } from '../../lib/ai';
 
 // react-pdf dùng window/document nên chỉ được tải ở trình duyệt (không render phía server)
@@ -339,9 +339,9 @@ export default function AIClassroomPage() {
     const info = student.info;
     const isLive = info.status === 'LIVE';
     const badge =
-      info.status === 'LIVE' ? { text: 'Trực tiếp', color: '#10b981' }
-      : info.status === 'SCHEDULED' ? { text: 'Phòng chờ', color: '#f59e0b' }
-      : { text: info.status === 'ENDED' ? 'Đã kết thúc' : 'Đã hủy', color: '#64748b' };
+      info.status === 'LIVE' ? { text: 'Trực tiếp', color: '#047857' }
+      : info.status === 'SCHEDULED' ? { text: 'Phòng chờ', color: '#b45309' }
+      : { text: info.status === 'ENDED' ? 'Đã kết thúc' : 'Đã hủy', color: '#475569' };
 
     return (
       <div className={styles.container}>
@@ -370,7 +370,7 @@ export default function AIClassroomPage() {
         </main>
         <footer className={styles.controlesBtn}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 20px', background: '#0f172a', borderTop: '1px solid #1e293b' }}>
-            <span style={{ fontSize: 12, color: '#64748b' }}>
+            <span style={{ fontSize: 12, color: '#94a3b8' }}>
               Câu hỏi bạn gửi là ẩn danh và được gom nhóm cho giảng viên.
             </span>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -456,7 +456,7 @@ export default function AIClassroomPage() {
         <Message message={messages} onSendMessage={handleSendMessage} />
       </main>
       <footer className={styles.controlesBtn}>
-        <BottomControles
+        <BottomControls
           nguoiThamGia={users.length}
           onMic={handleMicToggle}
           onMutedAll={() => stopRecording()}

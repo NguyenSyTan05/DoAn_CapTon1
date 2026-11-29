@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
-const DEFAULT_CLOUD_GATEWAY = "https://uses-heights-hints-bath.trycloudflare.com";
+const DEFAULT_CLOUD_GATEWAY = "https://statistics-marathon-lifetime-axis.trycloudflare.com";
 
 function isTempTryCloudflare(url) {
   try {
@@ -11,41 +11,51 @@ function isTempTryCloudflare(url) {
   }
 }
 
+function isTrustedGateway(url) {
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol)) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (LOOPBACK_HOSTS.has(host)) return true;
+    if (typeof window !== "undefined" && host === window.location.hostname.toLowerCase()) {
+      return true;
+    }
+    const configuredBase = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
+    if (configuredBase) {
+      try {
+        if (new URL(configuredBase).hostname.toLowerCase() === host) return true;
+      } catch {
+        /* ignore invalid env */
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Tự động ánh xạ địa chỉ Flask sang IP mạng LAN khi sinh viên mở web từ điện thoại
  * (ví dụ quét mã QR vào http://192.168.1.x:4000) kể cả khi .env.local để 127.0.0.1:5000.
  */
-function resolveRuntimeGateway() {
-  if (typeof window === "undefined") return "";
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const fromQuery = (params.get("gateway") || "").trim().replace(/\/$/, "");
-    if (fromQuery && /^https?:\/\//i.test(fromQuery)) {
-      window.localStorage.setItem("cb_gateway_url", fromQuery);
-      return fromQuery;
-    }
-    if (params.get("gateway") === "reset") {
-      window.localStorage.removeItem("cb_gateway_url");
-      return "";
-    }
-    return (window.localStorage.getItem("cb_gateway_url") || "").trim().replace(/\/$/, "");
-  } catch {
-    return "";
-  }
-}
-
 function resolveApiBaseUrl() {
-  const runtimeGateway = resolveRuntimeGateway();
-  if (runtimeGateway) return runtimeGateway;
-
   const configured = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim().replace(/\/$/, "");
   if (typeof window === "undefined") {
     return configured || "http://127.0.0.1:5000";
   }
+
+  // Xóa gateway URL cũ không tin cậy nếu từng lưu trong localStorage
+  try {
+    const legacyGateway = window.localStorage.getItem("cb_gateway_url");
+    if (legacyGateway && !isTrustedGateway(legacyGateway)) {
+      window.localStorage.removeItem("cb_gateway_url");
+    }
+  } catch {
+    /* ignore storage error */
+  }
+
   const pageHost = window.location.hostname;
   const isVercelHost = pageHost.includes("vercel.app") || pageHost.includes("vercel.sh");
-  // Vercel deploy: nếu chưa cấu hình env var hoặc env var còn lưu URL trycloudflare tạm thời cũ,
-  // luôn dùng DEFAULT_CLOUD_GATEWAY mới nhất để tránh gọi vào tunnel đã tắt.
   if (isVercelHost && (!configured || isTempTryCloudflare(configured))) {
     return DEFAULT_CLOUD_GATEWAY;
   }
@@ -79,6 +89,26 @@ api.interceptors.request.use(
     return config;
   },
   (error) => Promise.reject(error),
+);
+
+let redirectingExpired = false;
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const reqUrl = String(error?.config?.url || "");
+    const isAuthAttempt = reqUrl.includes("/auth/login") || reqUrl.includes("/auth/register");
+    if (typeof window !== "undefined" && status === 401 && !isAuthAttempt && !redirectingExpired) {
+      const hasToken = Boolean(window.localStorage.getItem("token"));
+      if (hasToken) {
+        redirectingExpired = true;
+        window.localStorage.removeItem("token");
+        window.localStorage.removeItem("user");
+        window.location.replace("/login?expired=1");
+      }
+    }
+    return Promise.reject(error);
+  },
 );
 
 export default api;

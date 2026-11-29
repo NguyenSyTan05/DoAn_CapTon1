@@ -5,6 +5,7 @@ from flask_jwt_extended import get_jwt, get_jwt_identity, verify_jwt_in_request
 from sqlalchemy import text
 
 from extensions import db
+from request_limits import request_limit_exceeded
 
 
 activity_bp = Blueprint("user_activity", __name__, url_prefix="/auth")
@@ -20,6 +21,9 @@ ACTORS = {
 
 @activity_bp.route("/activity", methods=["POST"])
 def record_click():
+    if request_limit_exceeded(("activity", request.remote_addr), 120, 60):
+        return jsonify({"message": "Too many activity events."}), 429
+
     payload = request.get_json(silent=True)
     payload = payload if isinstance(payload, dict) else {}
     page = str(payload.get("page") or "/")[:500]
@@ -32,17 +36,23 @@ def record_click():
         claims = get_jwt()
         identity = get_jwt_identity()
     except Exception:
-        # Activity logging is public and best effort: expired or missing tokens
+        # Activity logging is best effort: expired or missing tokens
         # must not prevent the click event from being recorded as SYSTEM.
         claims = {}
         identity = None
     role_data = ACTORS.get(claims.get("role"))
     actor_role, table, primary_key = role_data if role_data else ("SYSTEM", None, None)
     actor_email = identity.strip().lower() if isinstance(identity, str) else None
-    details = json.dumps(
-        {"event": "click", "page": page, "tag": tag, "label": label, "elementId": element_id},
-        ensure_ascii=False,
-    )
+    details_obj = {
+        "event": "click",
+        "page": page,
+        "tag": tag,
+        "label": label,
+        "elementId": element_id,
+        "actor_email": actor_email,
+        "entity_name": page,
+        "status": "success",
+    }
 
     try:
         with db.engine.begin() as connection:
@@ -58,12 +68,6 @@ def record_click():
             if actor_role != "SYSTEM" and actor_id is None:
                 actor_role = "SYSTEM"
 
-            # Pack actor_email / entity_name / status into details JSONB —
-            # those columns do not exist in audit_logs (see db.sql).
-            details_obj = json.loads(details)
-            details_obj["actor_email"] = actor_email
-            details_obj["entity_name"] = page
-            details_obj["status"] = "success"
             details_full = json.dumps(details_obj, ensure_ascii=False)
 
             connection.execute(

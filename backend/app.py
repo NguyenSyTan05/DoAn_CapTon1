@@ -53,18 +53,7 @@ logger = logging.getLogger("classbridge.app")
 
 
 # ---------------------------------------------------------------------------
-# Startup guard: refuse to boot with a missing DATABASE_URL (A13)
-# ---------------------------------------------------------------------------
-_database_url = os.getenv("DATABASE_URL")
-if not _database_url:
-    raise RuntimeError(
-        "DATABASE_URL is not set. Add DATABASE_URL=postgresql://user:pass@host/db "
-        "to backend/.env before starting the server."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Application factory
+# Application factory (DATABASE_URL is already validated in config.py)
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -72,11 +61,10 @@ app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 
 # Khi đứng sau Cloudflare Tunnel / FastAPI gateway proxy (TRUST_PROXY=1),
 # đọc IP thật của người dùng từ X-Forwarded-For thay vì 127.0.0.1.
-if os.getenv("TRUST_PROXY", "1") == "1":
+if os.getenv("TRUST_PROXY", "0") == "1":
     from werkzeug.middleware.proxy_fix import ProxyFix
 
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0)
-app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 
 # Initialize extensions
 db.init_app(app)
@@ -98,7 +86,10 @@ def _is_private_lan_origin(origin: str, allowed_ports: set[int | None]) -> bool:
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             return False
         host = parsed.hostname.lower()
-        if parsed.scheme == "https" and (
+        allow_cloud_preview = (
+            os.getenv("ALLOW_CLOUD_PREVIEW_ORIGINS", "0").strip().lower() in ("1", "true", "yes")
+        )
+        if allow_cloud_preview and parsed.scheme == "https" and (
             host.endswith(".vercel.app") or host.endswith(".trycloudflare.com")
         ):
             return True

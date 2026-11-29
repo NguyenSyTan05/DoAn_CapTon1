@@ -23,10 +23,11 @@ except Exception:
     pass
 
 import httpx
-from fastapi import FastAPI, Request
-from fastapi.responses import Response
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from core.auth import require_user
 from core.governor import governor
 from core.lifespan import lifespan
 from modules.live_translate.router import router as live_translate_router
@@ -55,12 +56,20 @@ allowed_origins = [
     for origin in os.getenv("AI_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS).split(",")
     if origin.strip()
 ]
+_allow_lan = os.getenv("AI_ALLOW_LAN_ORIGINS", "1").strip().lower() in ("1", "true", "yes")
+_allow_cloud_preview = (
+    os.getenv("AI_ALLOW_CLOUD_PREVIEW_ORIGINS", "0").strip().lower() in ("1", "true", "yes")
+)
+_lan_patterns: list[str] = []
+if _allow_lan:
+    _lan_patterns.append(
+        r"localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
+        r"192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}"
+    )
+if _allow_cloud_preview:
+    _lan_patterns.append(r"[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.(vercel\.app|trycloudflare\.com)")
 allow_lan_regex = (
-    r"^https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
-    r"192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|"
-    r"[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.(vercel\.app|trycloudflare\.com))(:\d+)?$"
-    if os.getenv("AI_ALLOW_LAN_ORIGINS", "1").strip().lower() in ("1", "true", "yes")
-    else None
+    rf"^https?://({'|'.join(_lan_patterns)})(:\d+)?$" if _lan_patterns else None
 )
 
 app.add_middleware(
@@ -76,9 +85,10 @@ app.add_middleware(
 @app.middleware("http")
 async def track_request_latency(request: Request, call_next):
     t0 = time.perf_counter()
-    response = await call_next(request)
-    governor.record_latency((time.perf_counter() - t0) * 1000.0)
-    return response
+    try:
+        return await call_next(request)
+    finally:
+        governor.record_latency((time.perf_counter() - t0) * 1000.0)
 
 
 app.include_router(live_translate_router)
@@ -100,7 +110,7 @@ async def health():
     return {"status": "ok"}
 
 
-@app.get("/api/v1/metrics")
+@app.get("/api/v1/metrics", dependencies=[Depends(require_user)])
 async def runtime_metrics(request: Request):
     batcher = getattr(request.app.state, "embedding_batcher", None)
     q_depth = batcher.queue_depth if batcher is not None else 0
@@ -150,12 +160,32 @@ async def _forward_to_flask(target_path: str, request: Request) -> Response:
         fwd_headers["X-Real-IP"] = client_host
     body = await request.body()
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        upstream = await client.request(
-            method=request.method,
-            url=target_url,
-            headers=fwd_headers,
-            content=body,
+    client: httpx.AsyncClient | None = getattr(request.app.state, "proxy_client", None)
+    try:
+        if client is not None:
+            upstream = await client.request(
+                method=request.method,
+                url=target_url,
+                headers=fwd_headers,
+                content=body,
+            )
+        else:
+            async with httpx.AsyncClient(timeout=30.0) as tmp_client:
+                upstream = await tmp_client.request(
+                    method=request.method,
+                    url=target_url,
+                    headers=fwd_headers,
+                    content=body,
+                )
+    except httpx.TimeoutException:
+        return JSONResponse(
+            status_code=504,
+            content={"message": "Backend Flask không phản hồi kịp thời (Gateway Timeout)."},
+        )
+    except httpx.RequestError:
+        return JSONResponse(
+            status_code=502,
+            content={"message": "Không thể kết nối tới Backend Flask (Bad Gateway)."},
         )
 
     resp_headers = {

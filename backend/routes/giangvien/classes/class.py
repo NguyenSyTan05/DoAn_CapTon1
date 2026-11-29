@@ -184,7 +184,13 @@ def list_lecturer_classes():
             ),
             {"lecturer_id": lecturer_id},
         ).mappings().all()
-        return jsonify({"classes": [dict(row) for row in rows]})
+        classes_list = []
+        for row in rows:
+            item = dict(row)
+            if isinstance(item.get("hours"), Decimal):
+                item["hours"] = float(item["hours"])
+            classes_list.append(item)
+        return jsonify({"classes": classes_list})
     except Exception:
         db.session.rollback()
         current_app.logger.exception("Failed to load lecturer classes")
@@ -231,6 +237,8 @@ def create_lecturer_class():
         end_date = date.fromisoformat(end_date_value)
         if end_date < start_date:
             raise ValueError
+        if (end_date - start_date).days > 366:
+            return jsonify({"message": "Khoảng ngày học tối đa là 366 ngày."}), 400
     except (TypeError, ValueError):
         return jsonify({"message": "Khoảng ngày học không hợp lệ."}), 400
 
@@ -292,7 +300,7 @@ def create_lecturer_class():
             },
         ).scalar_one()
 
-        class_code = f"{course_code.strip()}-{uuid4().hex[:8].upper()}"
+        class_code = f"{course_code.strip()[:21]}-{uuid4().hex[:8].upper()}"
         class_id = db.session.execute(
             text(
                 """
@@ -789,16 +797,21 @@ def import_classes_from_excel():
     if not uploaded or not uploaded.filename:
         return jsonify({"message": "Vui lòng chọn file Excel (.xlsx)."}), 400
     ext = PurePath(uploaded.filename).suffix.lower()
-    if ext not in (".xlsx", ".xlsm"):
+    if ext != ".xlsx":
         return jsonify({"message": "Chỉ hỗ trợ file Excel định dạng .xlsx."}), 400
 
+    raw_bytes = uploaded.read(5 * 1024 * 1024 + 1)
+    if len(raw_bytes) > 5 * 1024 * 1024:
+        return jsonify({"message": "Dung lượng file Excel tối đa 5 MB."}), 413
+
     try:
-        wb = load_workbook(io.BytesIO(uploaded.read()), data_only=True)
+        wb = load_workbook(io.BytesIO(raw_bytes), data_only=True, read_only=True)
     except Exception:
         return jsonify({"message": "Không thể đọc file Excel. Hãy kiểm tra lại định dạng file."}), 400
 
     ws = wb.active
-    rows_iter = list(ws.iter_rows(values_only=True))
+    rows_iter = list(ws.iter_rows(max_row=201, values_only=True))
+    wb.close()
     if len(rows_iter) < 2:
         return jsonify({"message": "File Excel chưa có dữ liệu lớp học."}), 400
 
@@ -860,6 +873,8 @@ def import_classes_from_excel():
         end_d = _parse_date_cell(_cell(row_vals, "end_date")) or (start_d + timedelta(days=56))
         if end_d < start_d:
             errs.append("Ngày kết thúc phải sau ngày bắt đầu")
+        elif (end_d - start_d).days > 366:
+            errs.append("Khoảng ngày học tối đa 366 ngày")
 
         weekday = _parse_weekday_cell(_cell(row_vals, "weekday")) or "MO"
         start_t = _parse_time_cell(_cell(row_vals, "start_time")) or time(8, 0)
@@ -889,7 +904,7 @@ def import_classes_from_excel():
                 },
             ).scalar_one()
 
-            class_code = f"{course_code}-{uuid4().hex[:8].upper()}"
+            class_code = f"{course_code[:21]}-{uuid4().hex[:8].upper()}"
             class_id = db.session.execute(
                 text(
                     """

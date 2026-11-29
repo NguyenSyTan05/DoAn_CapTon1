@@ -7,14 +7,14 @@ import styles from "./dashboard.module.css";
 import api from "../../services/api";
 import AdminSidebar from "./sidebar";
 import {
-  LuActivity,
-  LuBookOpen,
-  LuCircleHelp,
-  LuClock,
-  LuLayers,
-  LuPlay,
-  LuUsersRound,
-} from "react-icons/lu";
+  Activity,
+  BookOpen,
+  Clock,
+  HelpCircle,
+  Layers,
+  Play,
+  UsersRound,
+} from "lucide-react";
 
 type DashboardStats = {
   totalAccounts: number;
@@ -97,7 +97,7 @@ function StatCard({
         <span className={`${styles.statIcon} ${iconClass}`}>
           <Icon size={20} />
         </span>
-        <LuActivity size={16} className={styles.statChevron} />
+        <Activity size={16} className={styles.statChevron} />
       </div>
       <p className={styles.statLabel}>{label}</p>
       <p className={styles.statValue}>{formatNumber(value)}</p>
@@ -129,7 +129,7 @@ function AccountDistribution({
   return (
     <section className={styles.panel}>
       <h2 className={styles.panelTitleRow}>
-        <LuUsersRound size={17} className={styles.panelTitleIcon} />
+        <UsersRound size={17} className={styles.panelTitleIcon} />
         Số tài khoản theo vai trò
       </h2>
       {total === 0 ? (
@@ -355,43 +355,43 @@ export default function AdminDashboard() {
 
         <section className={styles.statsGrid} aria-label="Chỉ số dashboard">
           <StatCard
-            icon={LuUsersRound}
+            icon={UsersRound}
             iconClass={styles.statIconBlue}
             label="Tổng số tài khoản"
             value={stats.totalAccounts}
           />
           <StatCard
-            icon={LuBookOpen}
+            icon={BookOpen}
             iconClass={styles.statIconOrange}
             label="Tổng số lớp học"
             value={stats.classes}
           />
           <StatCard
-            icon={LuBookOpen}
+            icon={BookOpen}
             iconClass={styles.statIconGreen}
             label="Lớp đang hoạt động"
             value={stats.classesActive}
           />
           <StatCard
-            icon={LuPlay}
+            icon={Play}
             iconClass={styles.statIconPurple}
             label="Tổng số phiên học"
             value={stats.sessions}
           />
           <StatCard
-            icon={LuPlay}
+            icon={Play}
             iconClass={styles.statIconCyan}
             label="Phiên học đang diễn ra"
             value={stats.sessionsOngoing}
           />
           <StatCard
-            icon={LuCircleHelp}
+            icon={HelpCircle}
             iconClass={styles.statIconPink}
             label="Tổng số câu hỏi"
             value={stats.questions}
           />
           <StatCard
-            icon={LuLayers}
+            icon={Layers}
             iconClass={styles.statIconOrange}
             label="Nhóm câu hỏi AI đã gom"
             value={stats.questionGroups}
@@ -404,7 +404,7 @@ export default function AdminDashboard() {
           <section className={styles.panel}>
             <div className={styles.panelHeaderRow}>
               <h2 className={styles.panelTitleRow}>
-                <LuActivity size={17} className={styles.panelTitleIcon} />
+                <Activity size={17} className={styles.panelTitleIcon} />
                 Biểu đồ hoạt động
               </h2>
               <div className={styles.periodSwitch} aria-label="Khoảng thời gian">
@@ -445,7 +445,7 @@ export default function AdminDashboard() {
         <section className={styles.panel}>
           <div className={styles.panelHeaderRow}>
             <h2 className={styles.panelTitleRow}>
-              <LuClock size={17} className={styles.panelTitleIcon} />
+              <Clock size={17} className={styles.panelTitleIcon} />
               Hoạt động gần đây
             </h2>
           </div>

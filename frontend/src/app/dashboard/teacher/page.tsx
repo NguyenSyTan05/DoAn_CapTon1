@@ -437,7 +437,7 @@ export default function TeacherDashboard() {
 
   const removeAnswer = async (representativeId: string) => {
     try {
-      await aiFetch(`/api/v1/answers/${representativeId}`, {
+      await aiFetch(`/api/v1/answers/${encodeURIComponent(representativeId)}`, {
         method: "DELETE",
       });
       await fetchAnswers();
@@ -586,7 +586,7 @@ export default function TeacherDashboard() {
       // trên), khiến topic vừa "xoá" lại hồi sinh ngay sau khi refresh.
       await Promise.all(
         Array.from(idsToRemove).map((id) =>
-          aiFetch(`/api/v1/questions/${id}`, { method: "DELETE" }),
+          aiFetch(`/api/v1/questions/${encodeURIComponent(id)}`, { method: "DELETE" }),
         ),
       );
 
@@ -760,7 +760,7 @@ export default function TeacherDashboard() {
 
           <button
             className={styles.backClassroom}
-            onClick={() => router.push("/")}
+            onClick={() => router.push("/giangvien/classroom")}
           >
             {t.backToClassroom}
           </button>
@@ -965,7 +965,7 @@ export default function TeacherDashboard() {
 
             {/* CLUSTERS */}
 
-            <div className={styles.clusterList}>
+            <div id="answers" className={styles.clusterList}>
               {filteredClusters.map((cluster, index) => {
                 const isExpanded = expandedClusterId === cluster.cluster_id;
 

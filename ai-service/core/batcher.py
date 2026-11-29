@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 import time
 from collections import OrderedDict
@@ -121,7 +122,8 @@ class DynamicBatcher:
         job = _BatchJob(texts=texts, future=fut)
         self._queue.put_nowait(job)
 
-        timeout_s = (budget_ms / 1000.0) if (budget_ms is not None and budget_ms > 0) else 15.0
+        default_budget_ms = float(os.getenv("AI_LATENCY_BUDGET_MS", "15000") or 15000)
+        timeout_s = (budget_ms / 1000.0) if (budget_ms is not None and budget_ms > 0) else (default_budget_ms / 1000.0)
         try:
             return await asyncio.wait_for(fut, timeout=timeout_s)
         except asyncio.TimeoutError as exc:
@@ -153,9 +155,13 @@ class DynamicBatcher:
                 except asyncio.TimeoutError:
                     break
 
+            active_jobs = [j for j in jobs if not j.future.done()]
+            if not active_jobs:
+                continue
+
             flat_texts: list[str] = []
             slices: list[tuple[int, int]] = []
-            for j in jobs:
+            for j in active_jobs:
                 start = len(flat_texts)
                 flat_texts.extend(j.texts)
                 slices.append((start, len(flat_texts)))
@@ -164,14 +170,14 @@ class DynamicBatcher:
                 all_vecs = await asyncio.to_thread(self._encode_fn, flat_texts)
                 self._batches_processed += 1
                 self._items_processed += len(flat_texts)
-                for j, (s, e) in zip(jobs, slices):
+                for j, (s, e) in zip(active_jobs, slices):
                     if not j.future.done():
                         j.future.set_result(np.asarray(all_vecs[s:e], dtype=np.float32))
             except Exception as exc:
                 logger.exception(
-                    "Batch encode failed for %d texts across %d jobs", len(flat_texts), len(jobs)
+                    "Batch encode failed for %d texts across %d jobs", len(flat_texts), len(active_jobs)
                 )
-                for j in jobs:
+                for j in active_jobs:
                     if not j.future.done():
                         j.future.set_exception(exc)
 

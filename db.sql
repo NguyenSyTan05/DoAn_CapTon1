@@ -29,6 +29,7 @@ CREATE TABLE admins (
 
 CREATE TABLE lecturers (
     lecturer_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    lecturer_code VARCHAR(30),
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     phone VARCHAR(30) UNIQUE,
@@ -41,6 +42,10 @@ CREATE TABLE lecturers (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX uq_lecturers_lecturer_code
+    ON lecturers (lecturer_code)
+    WHERE lecturer_code IS NOT NULL;
 
 CREATE TABLE students (
     student_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

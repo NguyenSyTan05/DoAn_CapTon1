@@ -29,5 +29,6 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Logs
+# Logs & runtime recordings
 *.log
+transcripts/

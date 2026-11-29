@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import NextLink from "next/link";
 import { useNavigate } from "@/lib/router-compat";
-import { LuChevronDown, LuSearch } from "react-icons/lu";
+import { ChevronDown, Search } from "lucide-react";
 import authService from "../../services/auth.service";
 import "./header.css";
 
@@ -19,9 +19,14 @@ const getStoredUser = () => {
 
 export default function Header({ user: authenticatedUser }) {
   const [user] = useState(() => authenticatedUser || getStoredUser());
-  const [language, setLanguage] = useState(() =>
-    localStorage.getItem("app_lang") === "vi" ? "VI" : "EN",
-  );
+  const [language, setLanguage] = useState(() => {
+    if (typeof window === "undefined") return "EN";
+    try {
+      return window.localStorage.getItem("app_lang") === "vi" ? "VI" : "EN";
+    } catch {
+      return "EN";
+    }
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef(null);
@@ -77,7 +82,7 @@ export default function Header({ user: authenticatedUser }) {
       </NextLink>
 
       <label className="app-header-search">
-        <LuSearch size={17} aria-hidden="true" />
+        <Search size={17} aria-hidden="true" />
         <input
           type="search"
           value={searchQuery}
@@ -121,7 +126,7 @@ export default function Header({ user: authenticatedUser }) {
             <span className="app-header-name" title={displayName}>
               {displayName}
             </span>
-            <LuChevronDown size={15} aria-hidden="true" />
+            <ChevronDown size={15} aria-hidden="true" />
           </button>
           {isProfileOpen && (
             <div className="app-header-menu">

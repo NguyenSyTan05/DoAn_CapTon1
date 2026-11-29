@@ -107,7 +107,6 @@ class DiskBackedSummaryStore:
         with self._lock:
             self._ensure_loaded()
             items = [n for n in self._notes.values() if n.owner == owner]
-            items.sort(key=lambda x: (not x.is_pinned, x.updated_at), reverse=False)
             return sorted(items, key=lambda x: (x.is_pinned, x.updated_at), reverse=True)
 
     def upsert_note(self, owner: str, session_id: str, req: StudentNoteRequest) -> StudentNoteOutput:

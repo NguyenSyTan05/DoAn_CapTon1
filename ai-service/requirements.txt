@@ -6,15 +6,13 @@ python-dotenv>=1.0,<2.0
 python-multipart>=0.0.9,<1.0
 
 # 1b. Xác thực (kiểm JWT Flask + hỏi Flask quyền vào phòng) — core/auth.py
-# httpx2 là bản kế nhiệm httpx (cùng API), starlette.testclient cũng dùng nó.
 PyJWT>=2.8,<3.0
-httpx2>=2.13,<3.0
+httpx>=0.27,<1.0
 
 # 2. Audio Processing & Speech-to-Text (Whisper)
 faster-whisper>=1.1,<2.0
 numpy>=1.26,<3.0
 pydub>=0.25,<1.0
-soundfile>=0.12,<1.0
 static-ffmpeg>=2.13,<3.0
 
 # 3. Translation & Transformers (NLLB-200)
@@ -34,5 +32,6 @@ pytest>=8.0,<9.0
 
 # 5. Database & ORM
 sqlalchemy>=2.0,<3.0
-sqlalchemy[asyncio]>=2.0,<3.0
-databases>=0.7,<1.0
+psycopg2-binary>=2.9,<3.0
+pypdf>=4.0,<6.0
+psutil>=5.9,<7.0

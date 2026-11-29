@@ -279,7 +279,90 @@ export default function AdminClassPage() {
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [editingItem, setEditingItem] = useState<ClassItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editRoom, setEditRoom] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  function handleExportExcel() {
+    if (!items.length) {
+      setImportMessage("Không có lớp học nào để xuất.");
+      return;
+    }
+    const rows = items.map((item) => ({
+      "Mã lớp": item.code || "",
+      "Tên lớp": item.name || "",
+      "Giảng viên": item.teacher || "",
+      "Sĩ số": item.size,
+      "Số giờ": item.hours,
+      "Phòng học": item.room || "",
+      "Lịch học": item.time || "",
+    }));
+    const sheet = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, sheet, "Danh sach lop");
+    XLSX.writeFile(wb, `classbridge-admin-classes-${todayLocalDate()}.xlsx`);
+  }
+
+  function openEditModal(item: ClassItem) {
+    setEditingItem(item);
+    setEditName(item.name || "");
+    setEditRoom(item.room === "—" ? "" : item.room || "");
+    setError(null);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingItem || editSaving) return;
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setError("Tên lớp học không được để trống.");
+      return;
+    }
+    setEditSaving(true);
+    setError(null);
+    try {
+      await api.patch(`/auth/admin/classes/${encodeURIComponent(editingItem.id)}`, {
+        className: trimmedName,
+        roomName: editRoom.trim(),
+      });
+      setEditingItem(null);
+      setImportMessage(`Đã cập nhật lớp "${trimmedName}".`);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setError(
+        axios.isAxiosError<{ message?: string }>(err)
+          ? err.response?.data?.message || "Không thể cập nhật lớp học."
+          : "Không thể cập nhật lớp học.",
+      );
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  async function handleDeleteClass(item: ClassItem) {
+    if (deletingId) return;
+    if (!window.confirm(`Bạn có chắc muốn đóng/xóa lớp "${item.name}" (${item.code})?`)) {
+      return;
+    }
+    setDeletingId(item.id);
+    setError(null);
+    try {
+      await api.delete(`/auth/admin/classes/${encodeURIComponent(item.id)}`);
+      setImportMessage(`Đã xóa lớp "${item.name}".`);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setError(
+        axios.isAxiosError<{ message?: string }>(err)
+          ? err.response?.data?.message || "Không thể xóa lớp học."
+          : "Không thể xóa lớp học.",
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -581,7 +664,12 @@ export default function AdminClassPage() {
               </p>
             </div>
             <div className={styles.headerActions}>
-              <button type="button" className={styles.exportButton}>
+              <button
+                type="button"
+                className={styles.exportButton}
+                onClick={handleExportExcel}
+                disabled={loading || items.length === 0}
+              >
                 <Download size={16} />
                 Export
               </button>
@@ -1013,6 +1101,7 @@ export default function AdminClassPage() {
                               className={styles.iconButton}
                               aria-label={`Sửa ${item.name}`}
                               title={`Sửa ${item.name}`}
+                              onClick={() => openEditModal(item)}
                             >
                               <Pencil size={13} />
                             </button>
@@ -1021,6 +1110,8 @@ export default function AdminClassPage() {
                               className={styles.iconButtonDanger}
                               aria-label={`Xóa ${item.name}`}
                               title={`Xóa ${item.name}`}
+                              disabled={deletingId === item.id}
+                              onClick={() => void handleDeleteClass(item)}
                             >
                               <Trash2 size={13} />
                             </button>
@@ -1075,6 +1166,120 @@ export default function AdminClassPage() {
               </div>
             </div>
           </section>
+          {editingItem && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Chỉnh sửa lớp học"
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(15, 23, 42, 0.45)",
+                display: "grid",
+                placeItems: "center",
+                zIndex: 60,
+                padding: 16,
+              }}
+            >
+              <form
+                onSubmit={(e) => void handleSaveEdit(e)}
+                style={{
+                  width: "100%",
+                  maxWidth: 440,
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  borderRadius: 14,
+                  padding: 22,
+                  boxShadow: "0 20px 40px rgba(15, 23, 42, 0.2)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 14,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+                    Chỉnh sửa lớp ({editingItem.code})
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Đóng"
+                    onClick={() => setEditingItem(null)}
+                    style={{ background: "transparent", border: 0, cursor: "pointer", color: "#475569" }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600 }}>
+                  Tên lớp học
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    maxLength={150}
+                    required
+                    style={{
+                      padding: "9px 12px",
+                      borderRadius: 8,
+                      border: "1px solid #cbd5e1",
+                      background: "#ffffff",
+                      color: "#0f172a",
+                      fontSize: 14,
+                    }}
+                  />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600 }}>
+                  Phòng học
+                  <input
+                    type="text"
+                    value={editRoom}
+                    onChange={(e) => setEditRoom(e.target.value)}
+                    maxLength={100}
+                    placeholder="VD: Phòng 301"
+                    style={{
+                      padding: "9px 12px",
+                      borderRadius: 8,
+                      border: "1px solid #cbd5e1",
+                      background: "#ffffff",
+                      color: "#0f172a",
+                      fontSize: 14,
+                    }}
+                  />
+                </label>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() => setEditingItem(null)}
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: 8,
+                      border: "1px solid #cbd5e1",
+                      background: "#f8fafc",
+                      color: "#334155",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editSaving}
+                    style={{
+                      padding: "8px 16px",
+                      borderRadius: 8,
+                      border: "none",
+                      background: "#2563eb",
+                      color: "#ffffff",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {editSaving ? "Đang lưu..." : "Lưu thay đổi"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </main>
       </div>
     </div>

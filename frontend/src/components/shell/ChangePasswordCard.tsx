@@ -193,6 +193,8 @@ export default function ChangePasswordCard({
               padding: "9px 38px 9px 36px",
               borderRadius: 8,
               border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              color: "#0f172a",
               fontSize: 13.5,
             }}
           />
@@ -232,6 +234,8 @@ export default function ChangePasswordCard({
               padding: "9px 38px 9px 36px",
               borderRadius: 8,
               border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              color: "#0f172a",
               fontSize: 13.5,
             }}
           />
@@ -278,6 +282,8 @@ export default function ChangePasswordCard({
               padding: "9px 12px 9px 36px",
               borderRadius: 8,
               border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              color: "#0f172a",
               fontSize: 13.5,
             }}
           />

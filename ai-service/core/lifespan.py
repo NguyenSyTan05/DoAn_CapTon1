@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 
 from core import auth
@@ -22,6 +24,7 @@ from core.pg_stores import (
     build_question_store,
     build_slide_store,
     build_summary_store,
+    dispose_pg_engine,
 )
 from core.session_scope import SessionScoped
 from modules.live_translate.rooms import RoomRegistry
@@ -68,9 +71,11 @@ async def lifespan(app: FastAPI):
             CustomSemanticQuestionAggregator, device="cpu", translator=ai_service
         )
         app.state.aggregator = aggregator
-        batcher = DynamicBatcher(aggregator.encode_questions)
+        max_queue = max(8, int(os.getenv("AI_BATCHER_MAX_QUEUE", "128")))
+        batcher = DynamicBatcher(aggregator.encode_questions, max_queue_size=max_queue)
         await batcher.start()
         app.state.embedding_batcher = batcher
+        app.state.proxy_client = httpx.AsyncClient(timeout=30.0)
         logger.info(
             "✅ Semantic Question Aggregator & DynamicBatcher đã sẵn sàng (Chiến lược: %s)",
             aggregator.clustering_strategy_name,
@@ -101,6 +106,11 @@ async def lifespan(app: FastAPI):
     logger.info("Đang tắt dịch vụ ClassBridge...")
     if batcher is not None:
         await batcher.stop()
+    proxy_client = getattr(app.state, "proxy_client", None)
+    if proxy_client is not None:
+        await proxy_client.aclose()
+        app.state.proxy_client = None
+    dispose_pg_engine()
     app.state.embedding_batcher = None
     app.state.rag_service = None
     app.state.aggregator = None

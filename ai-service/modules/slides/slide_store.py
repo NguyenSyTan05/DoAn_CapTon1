@@ -20,6 +20,19 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from datetime import datetime, timezone
+
+
+def _parse_iso_utc(raw: str) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -70,14 +83,22 @@ def compute_engagement(
     cần thuật toán học máy nào cho việc đối chiếu timestamp đơn giản này.
     Giả định các timestamp là chuỗi ISO-8601 cùng định dạng, so sánh trực
     tiếp bằng chuỗi vẫn đúng thứ tự thời gian."""
-    sorted_events = sorted(slide_events, key=lambda r: r.started_at)
+    parsed_events: list[tuple[datetime, int]] = []
+    for ev in slide_events:
+        dt = _parse_iso_utc(ev.started_at)
+        if dt is not None:
+            parsed_events.append((dt, ev.slide_number))
+    parsed_events.sort(key=lambda item: item[0])
     counts: dict[int, int] = {}
 
     for q_ts in question_timestamps:
+        q_dt = _parse_iso_utc(q_ts)
+        if q_dt is None:
+            continue
         current_slide: int | None = None
-        for event in sorted_events:
-            if event.started_at <= q_ts:
-                current_slide = event.slide_number
+        for ev_dt, slide_no in parsed_events:
+            if ev_dt <= q_dt:
+                current_slide = slide_no
             else:
                 break
         if current_slide is not None:

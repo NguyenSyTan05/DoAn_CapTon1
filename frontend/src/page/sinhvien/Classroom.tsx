@@ -22,10 +22,10 @@ interface SessionInfo {
 }
 
 const STATUS_LABEL: Record<string, { text: string; color: string }> = {
-  LIVE: { text: "Trực tiếp", color: "#10b981" },
-  SCHEDULED: { text: "Chưa bắt đầu", color: "#f59e0b" },
-  ENDED: { text: "Đã kết thúc", color: "#64748b" },
-  CANCELLED: { text: "Đã hủy", color: "#ef4444" },
+  LIVE: { text: "Trực tiếp", color: "#047857" },
+  SCHEDULED: { text: "Chưa bắt đầu", color: "#b45309" },
+  ENDED: { text: "Đã kết thúc", color: "#475569" },
+  CANCELLED: { text: "Đã hủy", color: "#dc2626" },
 };
 
 interface AnswerOutput {
@@ -108,6 +108,26 @@ export default function StudentClassroom() {
     } catch {
       /* bỏ qua nếu chưa có câu hỏi nhanh */
     }
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await aiFetch("/api/v1/chatbot/history");
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { items?: RagTurn[] };
+        if (!cancelled && Array.isArray(data.items) && data.items.length > 0) {
+          setRagTurns(data.items);
+        }
+      } catch {
+        /* bỏ qua nếu dịch vụ AI chưa sẵn sàng */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [sessionId]);
 
   useEffect(() => {

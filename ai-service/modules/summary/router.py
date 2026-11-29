@@ -86,27 +86,15 @@ async def _run_generate(
     lesson_title: str | None = None,
     lecturer_notes: str | None = None,
 ) -> LessonSummaryRecord:
-    if aggregator is not None:
-        return await asyncio.to_thread(
-            generate_lesson_summary,
-            session,
-            transcripts,
-            questions,
-            answers_by_rep,
-            slide_events,
-            slide_texts=slide_texts,
-            aggregator=aggregator,
-            lesson_title=lesson_title,
-            lecturer_notes=lecturer_notes,
-        )
-    return generate_lesson_summary(
+    return await asyncio.to_thread(
+        generate_lesson_summary,
         session,
         transcripts,
         questions,
         answers_by_rep,
         slide_events,
         slide_texts=slide_texts,
-        aggregator=None,
+        aggregator=aggregator,
         lesson_title=lesson_title,
         lecturer_notes=lecturer_notes,
     )
@@ -146,6 +134,14 @@ async def get_lesson_summary(
             }
         )
 
+    if not auto:
+        return LessonSummaryRecord(
+            session_id=session or "default",
+            generation_status="EMPTY",
+            transcript_count=len(transcripts),
+            question_count=len(questions),
+        )
+
     generated = await _run_generate(
         session,
         transcripts,
@@ -155,7 +151,7 @@ async def get_lesson_summary(
         slide_texts=slide_texts,
         aggregator=aggregator,
     )
-    if auto and generated.generation_status == "COMPLETED":
+    if generated.generation_status == "COMPLETED":
         return store.save_summary(generated)
     return generated
 

@@ -55,6 +55,15 @@ function Get-PortPids([int]$Port) {
             $pids += [int]$c.OwningProcess
         }
     }
+    $lines = netstat -ano | Select-String ":$Port\s+"
+    foreach ($m in $lines) {
+        if ($m.Line -match "LISTENING\s+(\d+)\s*$") {
+            $procId = [int]$Matches[1]
+            if ($procId -gt 0 -and $pids -notcontains $procId) {
+                $pids += $procId
+            }
+        }
+    }
     return $pids
 }
 
@@ -65,9 +74,28 @@ function Stop-PortProcess([int]$Port) {
     }
 }
 
+function Wait-PortFree([int]$Port, [int]$TimeoutMs = 8000) {
+    $elapsed = 0
+    while ($elapsed -lt $TimeoutMs) {
+        if ((Get-PortPids $Port).Count -eq 0) { return $true }
+        Start-Sleep -Milliseconds 250
+        $elapsed += 250
+    }
+    return ((Get-PortPids $Port).Count -eq 0)
+}
+
 Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# Stop any existing ClassBridge Flask / Uvicorn python processes (including venv launcher wrappers)
+Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match "uvicorn\s+main:app|app\.py|serve\.py" } |
+    ForEach-Object {
+        taskkill /F /T /PID $_.ProcessId 2>$null | Out-Null
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    }
 Stop-PortProcess 5000
 Stop-PortProcess 8000
+[void](Wait-PortFree 5000)
+[void](Wait-PortFree 8000)
 Start-Sleep -Seconds 1
 
 Write-Host "================================================================" -ForegroundColor Cyan
@@ -76,6 +104,8 @@ Write-Host "================================================================" -F
 
 $env:ALLOW_LAN_ORIGINS = "1"
 $env:AI_ALLOW_LAN_ORIGINS = "1"
+$env:ALLOW_CLOUD_PREVIEW_ORIGINS = "1"
+$env:AI_ALLOW_CLOUD_PREVIEW_ORIGINS = "1"
 $env:TRUST_PROXY = "1"
 
 $flaskOut = Join-Path $BackendDir "flask-runtime.out.log"

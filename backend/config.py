@@ -67,16 +67,23 @@ def _token_hours(name: str, default: float) -> float:
     return value
 
 
-class Config:
-    # A13: Validated at class-definition time — missing value raises immediately.
-    SQLALCHEMY_DATABASE_URI: str = _require_database_url()
-    SQLALCHEMY_TRACK_MODIFICATIONS: bool = False
-    SQLALCHEMY_ENGINE_OPTIONS: dict = {
+def _build_engine_options(database_url: str) -> dict:
+    """Return SQLAlchemy engine options compatible with both PostgreSQL and SQLite (CI)."""
+    if database_url.lower().startswith("sqlite"):
+        return {"pool_pre_ping": True}
+    return {
         "pool_pre_ping": True,
         "pool_recycle": 240,
         "pool_size": 10,
         "max_overflow": 10,
     }
+
+
+class Config:
+    # A13: Validated at class-definition time — missing value raises immediately.
+    SQLALCHEMY_DATABASE_URI: str = _require_database_url()
+    SQLALCHEMY_TRACK_MODIFICATIONS: bool = False
+    SQLALCHEMY_ENGINE_OPTIONS: dict = _build_engine_options(SQLALCHEMY_DATABASE_URI)
 
     SECRET_KEY: str = _require_secret_key()
 

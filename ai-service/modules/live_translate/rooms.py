@@ -123,15 +123,20 @@ class RoomRegistry:
     async def clear_room(self, session: str) -> None:
         """Xoá lịch sử phụ đề trong RAM + file transcript của phiên và báo mọi client xoá màn hình."""
         room = self.room(session)
-        room.history.clear()
-        try:
+        async with room.order_lock:
+            room.history.clear()
             safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", session or "default")[:80] or "default"
-            for ext in ("jsonl", "txt"):
-                p = _TRANSCRIPTS_DIR / f"{safe_name}.{ext}"
-                if p.is_file():
-                    p.unlink()
-        except Exception:
-            logger.debug("Không xoá được file transcript cũ của '%s'", session, exc_info=True)
+
+            def _remove_files() -> None:
+                for ext in ("jsonl", "txt"):
+                    p = _TRANSCRIPTS_DIR / f"{safe_name}.{ext}"
+                    if p.is_file():
+                        p.unlink()
+
+            try:
+                await asyncio.to_thread(_remove_files)
+            except Exception:
+                logger.debug("Không xoá được file transcript cũ của '%s'", session, exc_info=True)
         targets = list(room.subscribers)
         if targets:
             await asyncio.gather(

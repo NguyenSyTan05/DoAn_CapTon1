@@ -48,13 +48,10 @@ _AUDIT_ROLE_MAP: dict[str, str] = {
     "student":    "STUDENT",
 }
 
-# Maps internal role name → foreign-key column in audit_logs.
-_AUDIT_FK_COL: dict[str, str] = {
-    "admin":      "admin_id",
-    "giang_vien": "lecturer_id",
-    "lecturer":   "lecturer_id",
-    "sinh_vien":  "student_id",
-    "student":    "student_id",
+_LAST_LOGIN_SQL: dict[str, str] = {
+    "admin":      "UPDATE admins    SET last_login_at = NOW() WHERE admin_id    = CAST(:actor_id AS uuid)",
+    "giang_vien": "UPDATE lecturers SET last_login_at = NOW() WHERE lecturer_id = CAST(:actor_id AS uuid)",
+    "sinh_vien":  "UPDATE students  SET last_login_at = NOW() WHERE student_id  = CAST(:actor_id AS uuid)",
 }
 
 # Single UNION ALL query to find an account by email across all three role tables.
@@ -159,7 +156,7 @@ def login():
     if not isinstance(password, str) or not password or len(password) > 64:
         return jsonify({"code": "invalid_password", "message": "Password must be 1–64 characters."}), 400
 
-    email = raw_email.lower()
+    email = raw_email.strip().lower()
 
     try:
         row = db.session.execute(_ACCOUNT_LOOKUP_SQL, {"email": email}).mappings().first()
@@ -184,18 +181,28 @@ def login():
         return jsonify({"code": "password_incorrect", "message": "The password is incorrect."}), 401
 
     role: str = row["role"]
+    actor_id_str = str(row["actor_id"])
     token_config_key = _TOKEN_HOURS_CONFIG[role]
     token = create_access_token(
         identity=email,
-        additional_claims={"role": role},
+        additional_claims={"role": role, "actor_id": actor_id_str},
         expires_delta=timedelta(hours=current_app.config[token_config_key]),
     )
+
+    last_login_sql = _LAST_LOGIN_SQL.get(role)
+    if last_login_sql:
+        try:
+            db.session.execute(text(last_login_sql), {"actor_id": actor_id_str})
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.warning("Failed to update last_login_at for %s", email)
 
     _record_audit_event(
         "Đăng nhập",
         f"{row['full_name']} đăng nhập vào hệ thống",
         role,
-        actor_id=str(row["actor_id"]),
+        actor_id=actor_id_str,
         entity_type="account",
         entity_name=row["full_name"],
         status="success",
@@ -214,18 +221,21 @@ def login():
 @login_bp.route("/logout", methods=["POST"])
 @jwt_required()
 def logout():
+    claims = get_jwt()
     identity: Any = get_jwt_identity()
-    role: Any = get_jwt().get("role")
+    role: Any = claims.get("role")
+    actor_id: Any = claims.get("actor_id")
     actor_email = str(identity or "unknown")
     actor_role = str(role or "SYSTEM")
 
     # NOTE (S3): For full token revocation, add jti to a Redis/DB denylist here.
-    # jti = get_jwt().get("jti")
+    # jti = claims.get("jti")
 
     _record_audit_event(
         "Đăng xuất",
         f"{actor_email} đăng xuất khỏi hệ thống",
         actor_role,
+        actor_id=actor_id,
         entity_type="account",
         entity_name=actor_email,
         status="success",

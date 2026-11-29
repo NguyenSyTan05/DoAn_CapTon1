@@ -1,7 +1,7 @@
 "use client";
 import { aiWsUrl } from '../../../lib/ai';
 import React, { FormEvent, useEffect, useState } from 'react';
-import styles from './Meesage.module.css';
+import styles from './Message.module.css';
 import { Send, MessageSquare, HelpCircle, BarChart2 } from "lucide-react";
 import{ChatMessage} from '../../../types';
 
@@ -67,13 +67,13 @@ export default function Message({message = [], onSendMessage}: MessageProps) {
         <div className={styles.sidebar}>
             <div className={styles.sideHeader}>
                 <button className={activeTab === 'Chat' ? styles.active : ''} onClick={() => setActiveTab('Chat')}>
-                    <MessageSquare className={styles.icon} size={20} color="#000"/> Chat
+                    <MessageSquare className={styles.icon} size={18} color="currentColor"/> Chat
                 </button>
                 <button className={activeTab === 'Q&A' ? styles.active : ''} onClick={() => setActiveTab('Q&A')}>
-                    <HelpCircle className={styles.icon} size={20} color="#000"/> Q&A
+                    <HelpCircle className={styles.icon} size={18} color="currentColor"/> Q&A
                 </button>
                 <button className={activeTab === 'Poll' ? styles.active : ''} onClick={() => setActiveTab('Poll')}>
-                    <BarChart2 className={styles.icon} size={20} color="#000"/> Poll
+                    <BarChart2 className={styles.icon} size={18} color="currentColor"/> Poll
                 </button>
             </div>
             <div className={styles.messageArea}>

@@ -1,15 +1,16 @@
 {
-  "venvPath": "..",
-  "venv": ".venv",
-  "typeCheckingMode": "off",
+  "typeCheckingMode": "basic",
+  "pythonVersion": "3.11",
   "extraPaths": [
     "backend",
-    "ai-service",
-    "../.venv/Lib/site-packages",
-    "backend/.venv/Lib/site-packages",
-    "ai-service/.venv/Lib/site-packages"
+    "ai-service"
   ],
-  "pythonVersion": "3.11",
-  "reportMissingImports": "none",
+  "exclude": [
+    "**/__pycache__",
+    "**/.venv",
+    "**/node_modules",
+    "**/.next"
+  ],
+  "reportMissingImports": "warning",
   "reportMissingModuleSource": "none"
 }

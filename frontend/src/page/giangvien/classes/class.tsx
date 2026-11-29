@@ -146,19 +146,19 @@ export default function ClassManagement() {
       ? classes.filter((cls) => selectedClassIds.includes(cls.id))
       : filteredClasses;
     if (!rowsToExport.length) {
-      alert("Khong co lop nao de xuat.");
+      alert("Không có lớp nào để xuất.");
       return;
     }
     const rows = rowsToExport.map((cls) => ({
-      "Ma lop": cls.classCode,
-      "Ten mon hoc": cls.name,
-      "Si so": cls.studentCount ?? 0,
-      "So gio da hoc": cls.hoursLearned ?? "",
-      "Tong so gio": cls.hours ?? "",
-      "Ma mon hoc": cls.courseCode,
-      "Thoi gian bat dau": cls.startTime ?? "",
-      "Thoi gian ket thuc": cls.endTime ?? "",
-      "Thu trong tuan": cls.weekday ?? "",
+      "Mã lớp": cls.classCode,
+      "Tên môn học": cls.name,
+      "Sĩ số": cls.studentCount ?? 0,
+      "Số giờ đã học": cls.hoursLearned ?? "",
+      "Tổng số giờ": cls.hours ?? "",
+      "Mã môn học": cls.courseCode,
+      "Thời gian bắt đầu": cls.startTime ?? "",
+      "Thời gian kết thúc": cls.endTime ?? "",
+      "Thứ trong tuần": cls.weekday ?? "",
     }));
     const sheet = XLSX.utils.json_to_sheet(rows);
     const workbook = XLSX.utils.book_new();
@@ -500,7 +500,7 @@ export default function ClassManagement() {
             <button
               type="button"
               className={styles.addIconButton}
-              aria-label="Th?m l?p"
+              aria-label="Thêm lớp"
               aria-haspopup="menu"
               aria-expanded={isAddMenuOpen}
               onClick={() => setIsAddMenuOpen((open) => !open)}
@@ -517,7 +517,7 @@ export default function ClassManagement() {
                     handleOpenCreateModal();
                   }}
                 >
-                  <Plus size={16} /> Th&#234;m l&#7899;p th&#7911; c&#244;ng
+                  <Plus size={16} /> Thêm lớp thủ công
                 </button>
                 <button
                   type="button"
@@ -527,15 +527,14 @@ export default function ClassManagement() {
                     importInputRef.current?.click();
                   }}
                 >
-                  <FileSpreadsheet size={16} /> Th&#234;m l&#7899;p b&#7857;ng
-                  Excel
+                  <FileSpreadsheet size={16} /> Thêm lớp bằng Excel
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={handleDownloadTemplate}
                 >
-                  <Download size={16} /> T&#7843;i file Excel m&#7851;u
+                  <Download size={16} /> Tải file Excel mẫu
                 </button>
               </div>
             )}
@@ -557,17 +556,17 @@ export default function ClassManagement() {
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="T&#236;m ki&#7871;m t&#234;n l&#7899;p, m&#227; l&#7899;p, m&#227; m&#244;n..."
-            aria-label="T&#236;m ki&#7871;m l&#7899;p"
+            placeholder="Tìm kiếm tên lớp, mã lớp, mã môn..."
+            aria-label="Tìm kiếm lớp"
           />
         </label>
         <label className={styles.classFilter}>
-          <span>L&#7899;p</span>
+          <span>Lớp</span>
           <select
             value={classFilter}
             onChange={(event) => setClassFilter(event.target.value)}
           >
-            <option value="all">T&#7845;t c&#7843; l&#7899;p</option>
+            <option value="all">Tất cả lớp</option>
             {classes.map((cls) => (
               <option key={cls.id} value={cls.classCode}>
                 {cls.name} ({cls.classCode})

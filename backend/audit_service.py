@@ -14,12 +14,13 @@ Fixes applied (vs. original):
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
 from typing import Any
 
-from flask import current_app, request
+from flask import request
 from flask_jwt_extended import get_jwt, get_jwt_identity
 from sqlalchemy import text
 
@@ -151,12 +152,15 @@ def _event_labels(endpoint: str | None, method: str) -> tuple[str, str]:
 
 
 def _client_ip() -> str | None:
-    """Return the real client IP, respecting X-Forwarded-For when trusted."""
+    """Return a validated IPv4/IPv6 client IP so malformed headers never break INET casts."""
     forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        # Take only the leftmost address (first hop from the client).
-        return forwarded.split(",")[0].strip() or None
-    return request.remote_addr or None
+    candidate = forwarded.split(",")[0].strip() if forwarded else (request.remote_addr or "")
+    if not candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------

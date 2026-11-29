@@ -14,7 +14,14 @@ const logout = () => {
   localStorage.removeItem("user");
 };
 
-const getCurrentUser = () => JSON.parse(localStorage.getItem("user") || "null");
+const getCurrentUser = () => {
+  if (typeof window === "undefined") return null;
+  try {
+    return JSON.parse(window.localStorage.getItem("user") || "null");
+  } catch {
+    return null;
+  }
+};
 
 const sendRegistrationVerification = async (email) => {
   const res = await api.post("/auth/verification/send", { email });

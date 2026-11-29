@@ -1,5 +1,90 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   ClassBridge Unified Design Tokens (WCAG 2.1 AA >= 4.5:1 verified)
+   ========================================================================== */
+:root {
+  /* Brand */
+  --brand-primary: #2563eb;
+  --brand-primary-hover: #1d4ed8;
+  --brand-primary-soft: #eff6ff;
+  --brand-primary-soft-fg: #1d4ed8;
+  --brand-accent: #0f766e;
+  --brand-accent-hover: #115e59;
+
+  /* Light Surfaces */
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #f1f5f9;
+  --border-default: #e2e8f0;
+  --border-light: #f1f5f9;
+
+  /* Light Text */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  /* Dark Surfaces (Landing / Auth / Live Room) */
+  --dark-bg-canvas: #0b1120;
+  --dark-bg-surface: #0f172a;
+  --dark-bg-surface-alt: #1e293b;
+  --dark-border: #334155;
+  --dark-text-primary: #f8fafc;
+  --dark-text-secondary: #cbd5e1;
+  --dark-text-muted: #94a3b8;
+
+  /* Unified Semantic Status (WCAG AA) */
+  --status-live-bg: #dcfce7;
+  --status-live-fg: #15803d;
+  --status-live-solid: #047857;
+  --status-warn-bg: #fef3c7;
+  --status-warn-fg: #92400e;
+  --status-warn-solid: #b45309;
+  --status-danger-bg: #fee2e2;
+  --status-danger-fg: #b91c1c;
+  --status-danger-solid: #dc2626;
+  --status-neutral-bg: #f1f5f9;
+  --status-neutral-fg: #475569;
+
+  /* Shell Header */
+  --header-bg: #0f172a;
+
+  /* Aliases for backward compatibility */
+  --primary: var(--brand-primary);
+  --primary-hover: var(--brand-primary-hover);
+  --primary-light: var(--brand-primary-soft);
+  --success: var(--status-live-fg);
+  --success-light: var(--status-live-bg);
+  --warning: var(--status-warn-fg);
+  --warning-light: var(--status-warn-bg);
+  --info: var(--brand-primary-soft-fg);
+  --info-light: var(--brand-primary-soft);
+  --purple: #6d28d9;
+  --purple-light: #f5f3ff;
+  --bg-main: var(--bg-canvas);
+  --bg-card: var(--bg-surface);
+  --bg-alt: var(--bg-surface-alt);
+  --border-color: var(--border-default);
+  --border-color-light: var(--border-light);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.08), 0 2px 4px -1px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 20px 25px -5px rgba(15, 23, 42, 0.1), 0 10px 10px -5px rgba(15, 23, 42, 0.04);
+  --transition-fast: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  overflow-x: hidden;
+}
+
 /* Định nghĩa tiện ích ẩn thanh cuộn */
 @utility no-scrollbar {
   /* Chrome, Safari, Opera */

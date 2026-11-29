@@ -8,7 +8,7 @@
  */
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
-const DEFAULT_CLOUD_GATEWAY = "https://uses-heights-hints-bath.trycloudflare.com";
+const DEFAULT_CLOUD_GATEWAY = "https://statistics-marathon-lifetime-axis.trycloudflare.com";
 
 function isTempTryCloudflare(url: string): boolean {
   try {
@@ -18,37 +18,13 @@ function isTempTryCloudflare(url: string): boolean {
   }
 }
 
-function resolveRuntimeGateway(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const fromQuery = (params.get("gateway") || "").trim().replace(/\/$/, "");
-    if (fromQuery && /^https?:\/\//i.test(fromQuery)) {
-      window.localStorage.setItem("cb_gateway_url", fromQuery);
-      return fromQuery;
-    }
-    if (params.get("gateway") === "reset") {
-      window.localStorage.removeItem("cb_gateway_url");
-      return "";
-    }
-    return (window.localStorage.getItem("cb_gateway_url") || "").trim().replace(/\/$/, "");
-  } catch {
-    return "";
-  }
-}
-
 export function aiHttp(): string {
-  const runtimeGateway = resolveRuntimeGateway();
-  if (runtimeGateway) return runtimeGateway;
-
   const configured = (process.env.NEXT_PUBLIC_AI_URL || "").trim().replace(/\/$/, "");
   if (typeof window === "undefined") {
     return configured || "http://localhost:8000";
   }
   const pageHost = window.location.hostname;
   const isVercelHost = pageHost.includes("vercel.app") || pageHost.includes("vercel.sh");
-  // Vercel deploy: nếu chưa cấu hình env var hoặc env var còn lưu URL trycloudflare tạm thời cũ,
-  // luôn dùng DEFAULT_CLOUD_GATEWAY mới nhất để tránh gọi vào tunnel đã tắt.
   if (isVercelHost && (!configured || isTempTryCloudflare(configured))) {
     return DEFAULT_CLOUD_GATEWAY;
   }
@@ -118,7 +94,7 @@ const AI_ACCESS_MESSAGES = {
 };
 
 // Route REST theo phòng (cần ?session=); /questions/aggregate và /translate chỉ cần token.
-const ROOM_PATH = /^\/api\/v1\/(answers|slides|summaries|transcripts|questions(?!\/aggregate))(\/|\?|$)/;
+const ROOM_PATH = /^\/api\/v1\/(answers|chatbot|slides|summaries|transcripts|questions(?!\/aggregate))(\/|\?|$)/;
 
 let aiAccessMessage = "";
 let redirectingToLogin = false;

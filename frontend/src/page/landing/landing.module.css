@@ -1,8 +1,6 @@
-/* Đảm bảo toàn bộ ứng dụng bị khóa cứng trong 1 khung nhìn duy nhất */
 .container {
-  height: 100vh;
-  max-height: 100vh;
-  background-color: #040542;
+  min-height: 100vh;
+  background-color: var(--dark-bg-canvas, #0b1120);
   color: #ffffff;
   display: flex;
   flex-direction: column;
@@ -13,7 +11,8 @@
     -apple-system,
     sans-serif;
   position: relative;
-  overflow: hidden; /* Cấm tuyệt đối cuộn trang */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* Header thu gọn vừa phải */

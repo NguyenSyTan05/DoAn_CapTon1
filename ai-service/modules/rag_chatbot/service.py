@@ -26,6 +26,7 @@ import os
 import re
 import threading
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -43,6 +44,8 @@ logger = logging.getLogger("classbridge.rag_chatbot")
 
 EMBEDDING_MODEL_VERSION = "paraphrase-multilingual-MiniLM-L12-v2:384"
 COLLECTION_NAME = "classbridge_lecture_chunks"
+_MAX_CHUNK_CACHE = 128
+_MAX_HISTORY_KEYS = 512
 MIN_CONFIDENCE = 0.32
 
 
@@ -84,17 +87,19 @@ def deterministic_point_id(
 
 
 def _content_hash(slide_texts: dict[int, str], transcript_items: list[dict[str, Any]]) -> str:
-    """Compute a lightweight fingerprint of the session content for cache keying."""
+    """Compute a full deterministic fingerprint of slides and all transcript items."""
     slide_key = hashlib.sha256(
         json_encode_slide_texts(slide_texts).encode("utf-8")
     ).hexdigest()[:16]
-    # Use count + hash of first/last item text as a cheap transcript fingerprint.
-    t_count = len(transcript_items)
-    t_first = str(transcript_items[0].get("vi") or "") if t_count > 0 else ""
-    t_last = str(transcript_items[-1].get("vi") or "") if t_count > 0 else ""
-    transcript_key = hashlib.sha256(
-        f"{t_count}:{t_first}:{t_last}".encode("utf-8")
-    ).hexdigest()[:16]
+    t_hasher = hashlib.sha256()
+    t_hasher.update(f"{len(transcript_items)}|".encode("utf-8"))
+    for item in transcript_items:
+        part = (
+            f"{item.get('vi') or ''}|{item.get('en') or ''}|"
+            f"{item.get('original_text') or ''}|{item.get('timestamp') or ''}\n"
+        )
+        t_hasher.update(part.encode("utf-8"))
+    transcript_key = t_hasher.hexdigest()[:16]
     return f"{slide_key}:{transcript_key}"
 
 
@@ -157,13 +162,15 @@ def verify_qdrant_collection_on_startup() -> bool:
 class RAGChatbotService:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        # Conversation history keyed by (session_id, user_sub)
-        self._histories: dict[tuple[str, str], list[ChatbotHistoryItem]] = {}
-        # P2/B10: Chunk cache keyed by (session_id, content_hash)
-        self._chunk_cache: dict[tuple[str, str], list[IndexedChunk]] = {}
+        # Bounded LRU conversation history keyed by (session_id, user_sub)
+        self._histories: OrderedDict[tuple[str, str], list[ChatbotHistoryItem]] = OrderedDict()
+        # Bounded LRU chunk & vector caches keyed by (session_id, content_hash)
+        self._chunk_cache: OrderedDict[tuple[str, str], list[IndexedChunk]] = OrderedDict()
+        self._vector_cache: OrderedDict[tuple[str, str], np.ndarray] = OrderedDict()
+        self._qdrant_synced: OrderedDict[tuple[str, str], bool] = OrderedDict()
 
     # ------------------------------------------------------------------
-    # Chunk building (with content-based caching)
+    # Chunk building (with content-based LRU caching)
     # ------------------------------------------------------------------
 
     def build_session_chunks(
@@ -179,21 +186,44 @@ class RAGChatbotService:
         with self._lock:
             cached = self._chunk_cache.get(cache_key)
             if cached is not None:
+                self._chunk_cache.move_to_end(cache_key)
                 return cached
 
         chunks = self._build_chunks_uncached(session_id, slide_texts, transcript_items)
 
         with self._lock:
-            # Evict stale cache entries for this session (content changed).
             stale = [k for k in self._chunk_cache if k[0] == session_id and k != cache_key]
             for k in stale:
-                del self._chunk_cache[k]
+                self._chunk_cache.pop(k, None)
+                self._vector_cache.pop(k, None)
+                self._qdrant_synced.pop(k, None)
             self._chunk_cache[cache_key] = chunks
+            self._chunk_cache.move_to_end(cache_key)
+            while len(self._chunk_cache) > _MAX_CHUNK_CACHE:
+                old_key, _ = self._chunk_cache.popitem(last=False)
+                self._vector_cache.pop(old_key, None)
+                self._qdrant_synced.pop(old_key, None)
             logger.debug(
                 "Built %d chunks for session %s (key=%s)", len(chunks), session_id, content_key
             )
 
         return chunks
+
+    def get_cached_doc_vectors(self, session_id: str, content_key: str) -> np.ndarray | None:
+        cache_key = (session_id, content_key)
+        with self._lock:
+            vecs = self._vector_cache.get(cache_key)
+            if vecs is not None:
+                self._vector_cache.move_to_end(cache_key)
+            return vecs
+
+    def set_cached_doc_vectors(self, session_id: str, content_key: str, vectors: np.ndarray) -> None:
+        cache_key = (session_id, content_key)
+        with self._lock:
+            self._vector_cache[cache_key] = vectors
+            self._vector_cache.move_to_end(cache_key)
+            while len(self._vector_cache) > _MAX_CHUNK_CACHE:
+                self._vector_cache.popitem(last=False)
 
     def _build_chunks_uncached(
         self,
@@ -269,15 +299,17 @@ class RAGChatbotService:
     # Qdrant sync
     # ------------------------------------------------------------------
 
-    def _sync_chunks_to_qdrant(self, chunks: list[IndexedChunk], vectors: np.ndarray) -> None:
+    def _sync_chunks_to_qdrant(
+        self, cache_key: tuple[str, str], chunks: list[IndexedChunk], vectors: np.ndarray
+    ) -> bool:
         qdrant_url = os.getenv("QDRANT_URL", "").strip().rstrip("/")
         if not qdrant_url or not chunks or vectors.shape[0] != len(chunks):
-            return
+            return False
+        with self._lock:
+            if self._qdrant_synced.get(cache_key):
+                return True
         try:
-            try:
-                import httpx2 as httpx
-            except ImportError:
-                import httpx  # type: ignore[no-redef]
+            import httpx
 
             points = [
                 {
@@ -295,12 +327,50 @@ class RAGChatbotService:
                 for i, ch in enumerate(chunks)
             ]
             with httpx.Client(timeout=4.0) as client:
-                client.put(
+                res = client.put(
                     f"{qdrant_url}/collections/{COLLECTION_NAME}/points",
                     json={"points": points},
                 )
+            if res.status_code in (200, 201):
+                with self._lock:
+                    self._qdrant_synced[cache_key] = True
+                    self._qdrant_synced.move_to_end(cache_key)
+                    while len(self._qdrant_synced) > _MAX_CHUNK_CACHE:
+                        self._qdrant_synced.popitem(last=False)
+                return True
         except Exception:
             logger.debug("Qdrant sync skipped (using in-process results)", exc_info=True)
+        return False
+
+    def _search_qdrant_scores(
+        self, session_id: str, q_vec: np.ndarray, top_k: int = 8
+    ) -> dict[str, float] | None:
+        qdrant_url = os.getenv("QDRANT_URL", "").strip().rstrip("/")
+        if not qdrant_url:
+            return None
+        try:
+            import httpx
+
+            with httpx.Client(timeout=2.5) as client:
+                res = client.post(
+                    f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
+                    json={
+                        "vector": q_vec.tolist(),
+                        "limit": max(3, top_k),
+                        "filter": {
+                            "must": [
+                                {"key": "session_id", "match": {"value": session_id}},
+                            ]
+                        },
+                    },
+                )
+            if res.status_code != 200:
+                return None
+            hits = res.json().get("result") or []
+            return {str(hit["id"]): float(hit.get("score", 0.0)) for hit in hits if "id" in hit}
+        except Exception:
+            logger.debug("Qdrant search unavailable, using in-process cosine scores", exc_info=True)
+            return None
 
     # ------------------------------------------------------------------
     # Scoring
@@ -327,11 +397,14 @@ class RAGChatbotService:
         slide_texts: dict[int, str],
         transcript_items: list[dict[str, Any]],
         embedding_model: Any = None,
+        query_vec: np.ndarray | None = None,
+        doc_vecs: np.ndarray | None = None,
     ) -> ChatbotAskResponse:
         msg_id = str(uuid.uuid4())
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        # P2/B10: Use cached chunks when content hasn't changed.
+        content_key = _content_hash(slide_texts, transcript_items)
+        cache_key = (session_id, content_key)
         chunks = self.build_session_chunks(session_id, slide_texts, transcript_items)
 
         if not chunks:
@@ -351,22 +424,46 @@ class RAGChatbotService:
             return no_data
 
         scores = np.zeros(len(chunks), dtype=np.float32)
-        if embedding_model is not None:
+        if query_vec is not None or embedding_model is not None:
             try:
-                all_texts = [question] + [c.text for c in chunks]
-                vecs = np.asarray(
-                    embedding_model.encode(
-                        all_texts, show_progress_bar=False, normalize_embeddings=True
-                    ),
-                    dtype=np.float32,
-                )
-                q_vec = vecs[0]
-                doc_vecs = vecs[1:]
-                cos_scores = doc_vecs @ q_vec
-                self._sync_chunks_to_qdrant(chunks, doc_vecs)
-                for idx, ch in enumerate(chunks):
-                    lex = self._lexical_overlap_score(question, ch.text)
-                    scores[idx] = float(0.75 * max(0.0, float(cos_scores[idx])) + 0.25 * lex)
+                if doc_vecs is None:
+                    doc_vecs = self.get_cached_doc_vectors(session_id, content_key)
+                if doc_vecs is None and embedding_model is not None:
+                    doc_vecs = np.asarray(
+                        embedding_model.encode(
+                            [c.text for c in chunks],
+                            show_progress_bar=False,
+                            normalize_embeddings=True,
+                        ),
+                        dtype=np.float32,
+                    )
+                    self.set_cached_doc_vectors(session_id, content_key, doc_vecs)
+                if query_vec is None and embedding_model is not None:
+                    query_vec = np.asarray(
+                        embedding_model.encode(
+                            [question], show_progress_bar=False, normalize_embeddings=True
+                        )[0],
+                        dtype=np.float32,
+                    )
+                if query_vec is not None and doc_vecs is not None and doc_vecs.shape[0] == len(chunks):
+                    synced = self._sync_chunks_to_qdrant(cache_key, chunks, doc_vecs)
+                    qdrant_hits = (
+                        self._search_qdrant_scores(session_id, query_vec, top_k=min(12, len(chunks)))
+                        if synced
+                        else None
+                    )
+                    cos_scores = doc_vecs @ query_vec
+                    for idx, ch in enumerate(chunks):
+                        sem = (
+                            qdrant_hits.get(ch.point_id, float(cos_scores[idx]))
+                            if qdrant_hits is not None
+                            else float(cos_scores[idx])
+                        )
+                        lex = self._lexical_overlap_score(question, ch.text)
+                        scores[idx] = float(0.75 * max(0.0, sem) + 0.25 * lex)
+                else:
+                    for idx, ch in enumerate(chunks):
+                        scores[idx] = self._lexical_overlap_score(question, ch.text)
             except Exception:
                 logger.debug("Falling back to keyword scoring for RAG", exc_info=True)
                 for idx, ch in enumerate(chunks):
@@ -457,6 +554,9 @@ class RAGChatbotService:
             hist.append(item)
             if len(hist) > 50:
                 del hist[:-50]
+            self._histories.move_to_end(key)
+            while len(self._histories) > _MAX_HISTORY_KEYS:
+                self._histories.popitem(last=False)
 
     def list_history(self, session_id: str, user_sub: str) -> list[ChatbotHistoryItem]:
         with self._lock:

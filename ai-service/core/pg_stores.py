@@ -72,6 +72,16 @@ def get_pg_engine() -> Engine | None:
         return None
 
 
+def dispose_pg_engine() -> None:
+    """Đóng connection pool PostgreSQL khi tắt ứng dụng."""
+    global _engine
+    if _engine is not None:
+        try:
+            _engine.dispose()
+        finally:
+            _engine = None
+
+
 class PostgresQuestionStore(QuestionStore):
     """Lưu trữ câu hỏi trên RAM tốc độ cao đồng thời đồng bộ sang bảng `questions`."""
 
@@ -104,7 +114,7 @@ class PostgresQuestionStore(QuestionStore):
                     ts = r["created_at"].isoformat() if hasattr(r["created_at"], "isoformat") else str(r["created_at"])
                     self._mem.add(QuestionRecord(id=r["id"], text=r["text"], timestamp=ts))
         except Exception:
-            logger.debug("Không nạp được lịch sử câu hỏi từ PostgreSQL cho phiên %s", self._session, exc_info=True)
+            logger.warning("Không nạp được lịch sử câu hỏi từ PostgreSQL cho phiên %s", self._session, exc_info=True)
 
     def add(self, record: QuestionRecord) -> None:
         self._hydrate_once()
@@ -115,18 +125,38 @@ class PostgresQuestionStore(QuestionStore):
         q_uuid = record.id if _is_valid_uuid(record.id) else _deterministic_uuid(f"q:{self._session}:{record.id}")
         try:
             with eng.begin() as conn:
+                ss_id = conn.execute(
+                    text(
+                        """
+                        SELECT student_session_id::text
+                        FROM student_sessions
+                        WHERE session_id = CAST(:sid AS uuid)
+                        ORDER BY joined_at DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"sid": self._session},
+                ).scalar_one_or_none()
+                if not ss_id:
+                    return
                 conn.execute(
                     text(
                         """
-                        INSERT INTO questions (question_id, session_id, original_text, status)
-                        VALUES (CAST(:qid AS uuid), CAST(:sid AS uuid), :txt, 'OPEN')
+                        INSERT INTO questions (
+                            question_id, session_id, student_session_id,
+                            original_text, language, status
+                        )
+                        VALUES (
+                            CAST(:qid AS uuid), CAST(:sid AS uuid), CAST(:ssid AS uuid),
+                            :txt, 'vi', 'PENDING'
+                        )
                         ON CONFLICT (question_id) DO UPDATE SET original_text = EXCLUDED.original_text
                         """
                     ),
-                    {"qid": q_uuid, "sid": self._session, "txt": record.text},
+                    {"qid": q_uuid, "sid": self._session, "ssid": ss_id, "txt": record.text},
                 )
         except Exception:
-            logger.debug("Ghi câu hỏi sang PostgreSQL thất bại (vẫn giữ an toàn trên RAM)", exc_info=True)
+            logger.warning("Ghi câu hỏi sang PostgreSQL thất bại (vẫn giữ an toàn trên RAM)", exc_info=True)
 
     def list_all(self) -> list[QuestionRecord]:
         self._hydrate_once()
@@ -145,8 +175,22 @@ class PostgresQuestionStore(QuestionStore):
                         {"qid": q_uuid},
                     )
             except Exception:
-                logger.debug("Xóa câu hỏi trên PostgreSQL thất bại", exc_info=True)
+                logger.warning("Xóa câu hỏi trên PostgreSQL thất bại", exc_info=True)
         return removed
+
+    def clear(self) -> None:
+        self._mem.clear()
+        self._hydrated = True
+        eng = get_pg_engine()
+        if eng is not None and _is_valid_uuid(self._session):
+            try:
+                with eng.begin() as conn:
+                    conn.execute(
+                        text("DELETE FROM questions WHERE session_id = CAST(:sid AS uuid)"),
+                        {"sid": self._session},
+                    )
+            except Exception:
+                logger.warning("Xóa danh sách câu hỏi trên PostgreSQL thất bại", exc_info=True)
 
 
 class PostgresAnswerStore(AnswerStore):
@@ -171,8 +215,8 @@ class PostgresAnswerStore(AnswerStore):
                         """
                         SELECT
                             COALESCE(qg.group_id::text, a.answer_id::text) AS rep_id,
-                            COALESCE(qg.canonical_question, qg.topic_label, '') AS rep_text,
-                            COALESCE(qg.question_count, 1) AS total_count,
+                            COALESCE(qg.topic_label, '') AS rep_text,
+                            1 AS total_count,
                             a.answer_en,
                             a.answer_vi,
                             a.created_at
@@ -198,7 +242,7 @@ class PostgresAnswerStore(AnswerStore):
                         )
                     )
         except Exception:
-            logger.debug("Không nạp được lịch sử câu trả lời từ PostgreSQL", exc_info=True)
+            logger.warning("Không nạp được lịch sử câu trả lời từ PostgreSQL", exc_info=True)
 
     def list_all(self) -> list[AnswerRecord]:
         self._hydrate_once()
@@ -215,20 +259,33 @@ class PostgresAnswerStore(AnswerStore):
             if _is_valid_uuid(record.representative_id)
             else _deterministic_uuid(f"grp:{self._session}:{record.representative_id}")
         )
-        ans_uuid = _deterministic_uuid(f"ans:{self._session}:{record.representative_id}")
+        ans_uuid = _deterministic_uuid(f"ans:{self._session}:{grp_uuid}")
         try:
             with eng.begin() as conn:
+                lecturer_id = conn.execute(
+                    text(
+                        """
+                        SELECT c.lecturer_id::text
+                        FROM sessions s
+                        JOIN classes c ON c.class_id = s.class_id
+                        WHERE s.session_id = CAST(:sid AS uuid)
+                        LIMIT 1
+                        """
+                    ),
+                    {"sid": self._session},
+                ).scalar_one_or_none()
+                if not lecturer_id:
+                    return
                 conn.execute(
                     text(
                         """
                         INSERT INTO question_groups (
-                            group_id, session_id, topic_label, canonical_question, question_count, status
+                            group_id, session_id, topic_label, status
                         ) VALUES (
-                            CAST(:gid AS uuid), CAST(:sid AS uuid), :topic, :canon, :cnt, 'ANSWERED'
+                            CAST(:gid AS uuid), CAST(:sid AS uuid), :topic, 'ANSWERED'
                         )
                         ON CONFLICT (group_id) DO UPDATE SET
-                            canonical_question = EXCLUDED.canonical_question,
-                            question_count = EXCLUDED.question_count,
+                            topic_label = EXCLUDED.topic_label,
                             status = 'ANSWERED'
                         """
                     ),
@@ -236,17 +293,16 @@ class PostgresAnswerStore(AnswerStore):
                         "gid": grp_uuid,
                         "sid": self._session,
                         "topic": record.representative_text[:200],
-                        "canon": record.representative_text,
-                        "cnt": max(1, record.total_count),
                     },
                 )
                 conn.execute(
                     text(
                         """
                         INSERT INTO answers (
-                            answer_id, group_id, answer_vi, answer_en, answer_type
+                            answer_id, group_id, lecturer_id, answer_vi, answer_en, source_type
                         ) VALUES (
-                            CAST(:aid AS uuid), CAST(:gid AS uuid), :ans_vi, :ans_en, 'MANUAL'
+                            CAST(:aid AS uuid), CAST(:gid AS uuid), CAST(:lid AS uuid),
+                            :ans_vi, :ans_en, 'LECTURER'
                         )
                         ON CONFLICT (answer_id) DO UPDATE SET
                             answer_vi = EXCLUDED.answer_vi,
@@ -256,27 +312,33 @@ class PostgresAnswerStore(AnswerStore):
                     {
                         "aid": ans_uuid,
                         "gid": grp_uuid,
+                        "lid": lecturer_id,
                         "ans_vi": record.answer_vi or record.answer_text,
                         "ans_en": record.answer_en or record.answer_text,
                     },
                 )
         except Exception:
-            logger.debug("Ghi câu trả lời sang PostgreSQL thất bại", exc_info=True)
+            logger.warning("Ghi câu trả lời sang PostgreSQL thất bại", exc_info=True)
 
     def delete(self, representative_id: str) -> bool:
         self._hydrate_once()
         removed = self._mem.delete(representative_id)
         eng = get_pg_engine()
         if eng is not None and _is_valid_uuid(self._session):
-            ans_uuid = _deterministic_uuid(f"ans:{self._session}:{representative_id}")
+            grp_uuid = (
+                representative_id
+                if _is_valid_uuid(representative_id)
+                else _deterministic_uuid(f"grp:{self._session}:{representative_id}")
+            )
+            ans_uuid = _deterministic_uuid(f"ans:{self._session}:{grp_uuid}")
             try:
                 with eng.begin() as conn:
                     conn.execute(
-                        text("DELETE FROM answers WHERE answer_id = CAST(:aid AS uuid)"),
-                        {"aid": ans_uuid},
+                        text("DELETE FROM answers WHERE answer_id = CAST(:aid AS uuid) OR group_id = CAST(:gid AS uuid)"),
+                        {"aid": ans_uuid, "gid": grp_uuid},
                     )
             except Exception:
-                logger.debug("Xóa câu trả lời trên PostgreSQL thất bại", exc_info=True)
+                logger.warning("Xóa câu trả lời trên PostgreSQL thất bại", exc_info=True)
         return removed
 
 
@@ -309,10 +371,13 @@ class PostgresSlideEventStore(SlideEventStore):
                     },
                 )
         except Exception:
-            logger.debug("Ghi sự kiện slide sang PostgreSQL thất bại", exc_info=True)
+            logger.warning("Ghi sự kiện slide sang PostgreSQL thất bại", exc_info=True)
 
     def list_all(self) -> list[SlideEventRecord]:
         return self._mem.list_all()
+
+    def clear(self) -> None:
+        self._mem.clear()
 
 
 class HybridSummaryStore(DiskBackedSummaryStore):

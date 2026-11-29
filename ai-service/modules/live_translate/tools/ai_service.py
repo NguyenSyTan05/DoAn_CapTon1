@@ -76,7 +76,14 @@ class AiService:
 
         with self.model_lock:
             self.nllb_tokenizer.src_lang = self.nllb_lang_map[src_lang]
-            inputs = self.nllb_tokenizer(text, return_tensors="pt").to(self.device)
+            inputs = self.nllb_tokenizer(
+                text,
+                return_tensors="pt",
+                truncation=True,
+                max_length=512,
+            ).to(self.device)
+            input_len = int(inputs["input_ids"].shape[-1])
+            max_new = min(256, max(80, input_len * 2))
             forced_bos_token_id = self.nllb_tokenizer.convert_tokens_to_ids(
                 self.nllb_lang_map[tgt_lang]
             )
@@ -86,7 +93,7 @@ class AiService:
                     forced_bos_token_id=forced_bos_token_id,
                     num_beams=1,
                     do_sample=False,
-                    max_new_tokens=80,
+                    max_new_tokens=max_new,
                     no_repeat_ngram_size=3,
                     use_cache=True,
                 )

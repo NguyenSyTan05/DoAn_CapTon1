@@ -193,15 +193,15 @@
 }
 
 .liveCard.featuredCard {
-  border-color: #ef4444;
-  background: linear-gradient(135deg, #fff 55%, #fee2e2 130%);
-  box-shadow: 0 6px 22px rgba(239, 68, 68, 0.22);
+  border-color: #15803d;
+  background: linear-gradient(135deg, #ffffff 60%, #dcfce7 140%);
+  box-shadow: 0 6px 20px rgba(21, 128, 61, 0.14);
 }
 
 .upcomingCard.featuredCard {
-  border-color: #f59e0b;
-  background: linear-gradient(135deg, #fff 55%, #fef3c7 130%);
-  box-shadow: 0 6px 22px rgba(245, 158, 11, 0.2);
+  border-color: #b45309;
+  background: linear-gradient(135deg, #ffffff 60%, #fef3c7 140%);
+  box-shadow: 0 6px 20px rgba(180, 83, 9, 0.14);
 }
 
 .featuredTag {
@@ -219,13 +219,13 @@
 }
 
 .liveCard .featuredTag {
-  background: linear-gradient(90deg, #ef4444, #f97316);
-  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.4);
+  background: #047857;
+  box-shadow: 0 2px 8px rgba(4, 120, 87, 0.3);
 }
 
 .upcomingCard .featuredTag {
-  background: linear-gradient(90deg, #f59e0b, #f97316);
-  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+  background: #b45309;
+  box-shadow: 0 2px 8px rgba(180, 83, 9, 0.28);
 }
 
 .sessionCardTop {
@@ -255,7 +255,7 @@
 
 .liveCard .sessionIcon {
   color: #fff;
-  background: linear-gradient(135deg, #ef4444, #f97316);
+  background: #047857;
 }
 
 .sessionIdentity h2 {
@@ -291,13 +291,13 @@
 }
 
 .liveBadge {
-  color: #b91c1c;
-  background: #fee2e2;
+  color: #15803d;
+  background: #dcfce7;
 }
 
 .upcomingBadge {
-  color: #1d4ed8;
-  background: #dbeafe;
+  color: #92400e;
+  background: #fef3c7;
 }
 
 .moreButton {
@@ -327,9 +327,9 @@
   gap: 6px;
 }
 
-.sessionMeta svg { color: #6366f1; }
+.sessionMeta svg { color: #2563eb; }
 
-.liveCard .sessionMeta svg { color: #ef4444; }
+.liveCard .sessionMeta svg { color: #047857; }
 
 .metaHighlight {
   color: #1d4ed8;
@@ -356,11 +356,11 @@
 .detailsButton:hover { background: #1d4ed8; }
 
 .liveCard .detailsButton {
-  background: linear-gradient(90deg, #ef4444, #f97316);
+  background: #047857;
 }
 
 .liveCard .detailsButton:hover {
-  background: linear-gradient(90deg, #dc2626, #ea580c);
+  background: #065f46;
 }
 
 @media (max-width: 900px) {

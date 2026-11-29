@@ -205,4 +205,6 @@ async def qa_websocket(websocket: WebSocket, session: str | None = Query(None)) 
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
+        pass
+    finally:
         manager.disconnect(websocket)

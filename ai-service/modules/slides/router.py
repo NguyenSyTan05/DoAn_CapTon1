@@ -12,6 +12,7 @@ cụm qa (qua app.state) để đối chiếu timestamp câu hỏi với timesta
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 
 from urllib.parse import quote, unquote
@@ -103,7 +104,7 @@ async def upload_slide_file(request: Request, session: str = Depends(session_par
 
     filename = unquote(request.headers.get("x-filename", "slides.pdf"))[:200] or "slides.pdf"
     deck: SlideDeck = request.app.state.slide_decks.get(session)
-    deck.set_file(content, filename)
+    await asyncio.to_thread(deck.set_file, content, filename)
 
     manager: QAConnectionManager = request.app.state.slide_manager
     await manager.broadcast(deck.state(), session)
@@ -150,4 +151,6 @@ async def slides_websocket(websocket: WebSocket, session: str | None = Query(Non
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
+        pass
+    finally:
         manager.disconnect(websocket)

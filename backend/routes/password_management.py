@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt, get_jwt_identity, jwt_required
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -68,7 +68,7 @@ COMMON_PASSWORDS = frozenset(
         "12345678", "123456789", "qwerty123!", "student123!", "111111",
         "123456", "1234567890", "abc123", "monkey", "1234", "dragon",
         "master", "sunshine", "princess", "shadow", "login", "pass",
-        "password1!", "P@ssword1", "Admin123!", "Welcome1!",
+        "password1!", "p@ssword1", "admin123!", "welcome1!",
     }
 )
 

@@ -283,18 +283,18 @@
 }
 
 .statusSuccess {
-  background: #eafaf0;
-  color: #16a34a;
+  background: #dcfce7;
+  color: #15803d;
 }
 
 .statusError {
-  background: #fef2f2;
-  color: #dc2626;
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 .statusPending {
-  background: #eef2ff;
-  color: #4f46e5;
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .detailButton {

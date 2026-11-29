@@ -1,13 +1,13 @@
 .sidebar {
-  --nav-text: #ffffffd0;
-  --nav-hover: #eef2fc;
-  --nav-active: #e9f0ff;
-  --nav-accent: #1f5fd0;
+  --nav-text: #e2e8f0;
+  --nav-hover: #eff6ff;
+  --nav-active: #eff6ff;
+  --nav-accent: #1d4ed8;
   --nav-brand: #ffffff;
-  --nav-faint: #ffffff;
-  --nav-danger: #ffffff;
-  --nav-danger-soft: #fdecec;
-  --nav-border: #e7eaf3;
+  --nav-faint: #94a3b8;
+  --nav-danger: #b91c1c;
+  --nav-danger-soft: #fee2e2;
+  --nav-border: #1e293b;
 
   position: sticky;
   top: 64px;
@@ -16,7 +16,7 @@
   flex-direction: column;
   height: calc(100vh - 64px);
   padding: 14px 12px 24px;
-  background: #040542;
+  background: var(--header-bg, #0f172a);
   border-right: 1px solid var(--nav-border);
   transition:
     flex-basis 180ms ease,
@@ -29,8 +29,9 @@
   height: auto;
   min-height: 0;
   padding: 8px;
-  background: transparent;
-  border-right: 0;
+  background: var(--header-bg, #0f172a);
+  border-right: 1px solid var(--nav-border);
+  border-bottom-right-radius: 12px;
 }
 
 .sidebarHeaderToggle {
