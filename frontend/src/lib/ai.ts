@@ -8,7 +8,7 @@
  */
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
-const DEFAULT_CLOUD_GATEWAY = "https://statistics-marathon-lifetime-axis.trycloudflare.com";
+const DEFAULT_CLOUD_GATEWAY = "https://stretch-wave-core-gordon.trycloudflare.com";
 
 function isTempTryCloudflare(url: string): boolean {
   try {
