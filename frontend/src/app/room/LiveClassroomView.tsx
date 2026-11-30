@@ -3,25 +3,38 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { BookmarkCheck, Bot, Check, ChevronLeft, ChevronRight, Eraser, Languages, Lock, MessageSquare, MicOff, PenTool, Send, X } from "lucide-react";
-import NotificationBell from "@/components/shell/NotificationBell";
+import {
+  BarChart2,
+  BookOpen,
+  Eraser,
+  HelpCircle,
+  MessageSquare,
+  PhoneOff,
+  Send,
+} from "lucide-react";
+import Header from "@/components/layout/Header/Header";
 import QAToast from "@/components/room/QAToast/QAToast";
-import { aiFetch } from "@/lib/ai";
-import { setAppLanguage, useAppLanguage } from "@/lib/language";
+import Transcript from "@/components/room/Transcript/Transcript";
+import NotificationBell from "@/components/shell/NotificationBell";
+import { aiFetch, aiWsProtocols, aiWsUrl } from "@/lib/ai";
+import { useAppLanguage } from "@/lib/language";
 import type { SessionInfo } from "@/page/sinhvien/useStudentSession";
 import api from "@/services/api";
 import studentService from "@/services/student.service";
 import type { TranScript } from "@/types";
-import { filterInRoomClusters, getVisibleCaptionTracks, type CaptionLangFilter, type QuestionCluster } from "./classroomLogic";
+import { filterInRoomClusters, type QuestionCluster } from "./classroomLogic";
 import { useRoomMedia } from "./useRoomMedia";
 
-const SlideFollower = dynamic(() => import("@/components/room/SlideFollower/SlideFollower"), { ssr: false });
+const SlideFollower = dynamic(() => import("@/components/room/SlideFollower/SlideFollower"), {
+  ssr: false,
+});
 
-export const control = "inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-slate-800 px-3 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:text-slate-400";
-export const primary = "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1d63ed] px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
-const input = "w-full resize-y rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500";
-const modes: CaptionLangFilter[] = ["EN", "VI", "ALL"];
-const maxQuestion = 5000;
+export const control =
+  "inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 border border-slate-700 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50 transition-colors";
+export const primary =
+  "inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 transition-colors";
+
+const maxQuestion = 2000;
 type Text = (vi: string, en: string) => string;
 
 interface Poll {
@@ -31,62 +44,12 @@ interface Poll {
   answered: boolean;
 }
 
-function QuickPoll({ poll, t, path }: { poll: Poll; t: Text; path: string }) {
-  const [images, setImages] = useState<Record<string, string>>({});
-  const [answer, setAnswer] = useState("");
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const endpoint = path + "/" + encodeURIComponent(poll.id);
-  const options = poll.options;
-  const imageKey = options.filter(option => option.image).map(option => option.id).join(",");
-
-  useEffect(() => {
-    const request = new AbortController();
-    const urls: Record<string, string> = {};
-    for (const id of imageKey.split(",").filter(Boolean)) {
-      void api.get<Blob>(endpoint + "/images/" + encodeURIComponent(id), { responseType: "blob", signal: request.signal })
-        .then(({ data }) => {
-          if (request.signal.aborted) return;
-          urls[id] = URL.createObjectURL(data);
-          setImages({ ...urls });
-        }).catch(() => {});
-    }
-    return () => {
-      request.abort();
-      Object.values(urls).forEach(url => URL.revokeObjectURL(url));
-    };
-  }, [imageKey, endpoint]);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!answer || status === "sending" || status === "sent" || poll.answered) return;
-    setStatus("sending");
-    try {
-      await api.post(endpoint + "/answer", { answer }, { validateStatus: code => code === 201 || code === 409 });
-      setStatus("sent");
-    } catch {
-      setStatus("error");
-    }
-  }
-
-  return <form onSubmit={submit} className="max-h-full min-h-0 overflow-y-auto rounded-[20px] border border-blue-700/55 bg-[#192133] p-4 text-white shadow-xl lg:max-w-[414px]">
-    <h2 className="mb-1 text-sm font-bold text-blue-300">{imageKey ? t("CÂU HỎI HÌNH ẢNH TRỰC TIẾP", "LIVE IMAGE QUESTION") : t("CÂU HỎI NHANH", "LIVE QUICK QUESTION")}</h2>
-    <p className="mb-3 text-sm leading-snug font-semibold">{poll.text}</p>
-    {status === "sent" || poll.answered ? <p role="status" className="text-sm text-emerald-300">{t("Đã gửi đáp án.", "Answer submitted.")}</p> :
-      <>
-        <div className="grid grid-cols-2 gap-2.5">
-          {options.map((option, index) => <button key={option.id} type="button" aria-pressed={answer === option.id}
-            onClick={() => setAnswer(option.id)} className="min-w-0 cursor-pointer rounded-2xl border border-white/15 bg-white/5 p-2 text-left text-sm hover:bg-white/10 aria-pressed:border-blue-300">
-            {images[option.id] && <div role="img" aria-label={t("Hình ", "Image ") + (index + 1)}
-              className="mb-1.5 aspect-[2.35] w-full rounded-lg bg-slate-50 bg-contain bg-center bg-no-repeat"
-              style={{ backgroundImage: "url(" + images[option.id] + ")" }} />}
-            <span className="block font-semibold">{imageKey ? t("Hình ", "Image ") + (index + 1) : String.fromCharCode(65 + index)}</span>
-            <span className="block break-words text-xs text-slate-300">{option.label}</span>
-          </button>)}
-        </div>
-        {answer && <button type="submit" className={primary + " mt-2"} disabled={status === "sending"}>{t("Gửi đáp án", "Submit answer")}</button>}
-        {status === "error" && <p role="alert" className="mt-2 text-sm text-red-300">{t("Không gửi được đáp án.", "Could not submit the answer.")}</p>}
-      </>}
-  </form>;
+interface AnswerOutput {
+  representative_id: string;
+  representative_text: string;
+  total_count: number;
+  answer_text: string;
+  answered_at: string;
 }
 
 type Stroke = { color: string; points: string };
@@ -98,36 +61,80 @@ export function SlideAnnotation({ t }: { t: Text }) {
 
   function point(event: PointerEvent<SVGSVGElement>) {
     const box = event.currentTarget.getBoundingClientRect();
-    return (event.clientX - box.left) / box.width * 1000 + "," + (event.clientY - box.top) / box.height * 1000;
+    return (
+      ((event.clientX - box.left) / box.width) * 1000 +
+      "," +
+      ((event.clientY - box.top) / box.height) * 1000
+    );
   }
 
-  return <>
-    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label={t("Lớp vẽ cục bộ", "Local drawing layer")}
-      className="absolute inset-0 z-10 h-full w-full cursor-crosshair touch-none"
-      onPointerDown={event => {
-        const start = point(event);
-        pointer.current = event.pointerId;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        setStrokes(previous => [...previous, { color, points: start }]);
-      }}
-      onPointerMove={event => {
-        if (pointer.current !== event.pointerId) return;
-        const next = point(event);
-        setStrokes(previous => previous.map((stroke, i) => i + 1 === previous.length ? { ...stroke, points: stroke.points + " " + next } : stroke));
-      }}
-      onLostPointerCapture={() => { pointer.current = null; }}>
-      <rect width="1000" height="1000" fill="transparent" />
-      {strokes.map((stroke, i) => <polyline key={i} points={stroke.points} stroke={stroke.color} opacity={stroke.color === "#facc15" ? 0.5 : 1}
-        vectorEffect="non-scaling-stroke" strokeWidth={stroke.color === "#facc15" ? 10 : 3} strokeLinecap="round" strokeLinejoin="round" fill="none" />)}
-    </svg>
-    <div className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-xl bg-slate-900 p-2 text-white">
-      <button type="button" className="size-5 cursor-pointer rounded-full bg-blue-600 aria-pressed:ring-2" aria-label={t("Bút xanh", "Blue pen")}
-        aria-pressed={color === "#2563eb"} onClick={() => setColor("#2563eb")} />
-      <button type="button" className="size-5 cursor-pointer rounded-full bg-yellow-400 aria-pressed:ring-2" aria-label={t("Bút vàng", "Yellow pen")}
-        aria-pressed={color === "#facc15"} onClick={() => setColor("#facc15")} />
-      <button type="button" className="cursor-pointer" aria-label={t("Xóa nét vẽ", "Clear drawing")} onClick={() => setStrokes([])}><Eraser size={17} /></button>
-    </div>
-  </>;
+  return (
+    <>
+      <svg
+        viewBox="0 0 1000 1000"
+        preserveAspectRatio="none"
+        aria-label={t("Lớp vẽ cục bộ", "Local drawing layer")}
+        className="absolute inset-0 z-10 h-full w-full cursor-crosshair touch-none"
+        onPointerDown={(event) => {
+          const start = point(event);
+          pointer.current = event.pointerId;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setStrokes((previous) => [...previous, { color, points: start }]);
+        }}
+        onPointerMove={(event) => {
+          if (pointer.current !== event.pointerId) return;
+          const next = point(event);
+          setStrokes((previous) =>
+            previous.map((stroke, i) =>
+              i + 1 === previous.length ? { ...stroke, points: stroke.points + " " + next } : stroke,
+            ),
+          );
+        }}
+        onLostPointerCapture={() => {
+          pointer.current = null;
+        }}
+      >
+        <rect width="1000" height="1000" fill="transparent" />
+        {strokes.map((stroke, i) => (
+          <polyline
+            key={i}
+            points={stroke.points}
+            stroke={stroke.color}
+            opacity={stroke.color === "#facc15" ? 0.5 : 1}
+            vectorEffect="non-scaling-stroke"
+            strokeWidth={stroke.color === "#facc15" ? 10 : 3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        ))}
+      </svg>
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-xl bg-slate-900/90 border border-slate-700 p-2 text-white">
+        <button
+          type="button"
+          className="size-5 cursor-pointer rounded-full bg-blue-600 aria-pressed:ring-2"
+          aria-label={t("Bút xanh", "Blue pen")}
+          aria-pressed={color === "#2563eb"}
+          onClick={() => setColor("#2563eb")}
+        />
+        <button
+          type="button"
+          className="size-5 cursor-pointer rounded-full bg-yellow-400 aria-pressed:ring-2"
+          aria-label={t("Bút vàng", "Yellow pen")}
+          aria-pressed={color === "#facc15"}
+          onClick={() => setColor("#facc15")}
+        />
+        <button
+          type="button"
+          className="cursor-pointer"
+          aria-label={t("Xóa nét vẽ", "Clear drawing")}
+          onClick={() => setStrokes([])}
+        >
+          <Eraser size={16} />
+        </button>
+      </div>
+    </>
+  );
 }
 
 export function StageVideo({ stream }: { stream: MediaStream }) {
@@ -136,55 +143,209 @@ export function StageVideo({ stream }: { stream: MediaStream }) {
     const video = element.current;
     if (!video) return;
     video.srcObject = stream;
-    return () => { video.srcObject = null; };
+    return () => {
+      video.srcObject = null;
+    };
   }, [stream]);
-  return <video ref={element} autoPlay playsInline muted className="h-full max-h-[72dvh] w-full bg-black object-contain" />;
+  return (
+    <video
+      ref={element}
+      autoPlay
+      playsInline
+      muted
+      className="h-full w-full bg-black object-contain rounded-lg"
+    />
+  );
 }
 
-export default function LiveClassroomView({ info, userName, enTrans, vnTrans, onExit }: {
-  info: SessionInfo; userName: string; enTrans: TranScript[]; vnTrans: TranScript[]; onExit: () => void;
+function QuickPollCard({ poll, t, path }: { poll: Poll; t: Text; path: string }) {
+  const [images, setImages] = useState<Record<string, string>>({});
+  const [answer, setAnswer] = useState("");
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const endpoint = path + "/" + encodeURIComponent(poll.id);
+  const options = poll.options;
+  const imageKey = options
+    .filter((option) => option.image)
+    .map((option) => option.id)
+    .join(",");
+
+  useEffect(() => {
+    const request = new AbortController();
+    const urls: Record<string, string> = {};
+    for (const id of imageKey.split(",").filter(Boolean)) {
+      void api
+        .get<Blob>(endpoint + "/images/" + encodeURIComponent(id), {
+          responseType: "blob",
+          signal: request.signal,
+        })
+        .then(({ data }) => {
+          if (request.signal.aborted) return;
+          urls[id] = URL.createObjectURL(data);
+          setImages({ ...urls });
+        })
+        .catch(() => {});
+    }
+    return () => {
+      request.abort();
+      Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [imageKey, endpoint]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!answer || status === "sending" || status === "sent" || poll.answered) return;
+    setStatus("sending");
+    try {
+      await api.post(
+        endpoint + "/answer",
+        { answer },
+        { validateStatus: (code) => code === 201 || code === 409 },
+      );
+      setStatus("sent");
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      className="rounded-xl border border-blue-500/40 bg-slate-800/80 p-3.5 text-slate-100 shadow-md"
+    >
+      <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-blue-400">
+        {imageKey ? t("Câu hỏi hình ảnh trực tiếp", "Live image question") : t("Câu hỏi nhanh", "Quick poll")}
+      </div>
+      <p className="mb-3 text-sm font-semibold leading-snug text-white">{poll.text}</p>
+      {status === "sent" || poll.answered ? (
+        <p role="status" className="text-xs font-medium text-emerald-400">
+          ✓ {t("Đã gửi đáp án thành công.", "Answer submitted.")}
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-2">
+            {options.map((option, index) => (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={answer === option.id}
+                onClick={() => setAnswer(option.id)}
+                className="min-w-0 cursor-pointer rounded-lg border border-slate-700 bg-slate-900/90 p-2.5 text-left text-xs hover:border-slate-500 aria-pressed:border-blue-500 aria-pressed:bg-blue-950/50 transition-colors"
+              >
+                {images[option.id] && (
+                  <div
+                    role="img"
+                    aria-label={t("Hình ", "Image ") + (index + 1)}
+                    className="mb-1.5 aspect-[2.2] w-full rounded bg-slate-950 bg-contain bg-center bg-no-repeat"
+                    style={{ backgroundImage: "url(" + images[option.id] + ")" }}
+                  />
+                )}
+                <span className="font-bold text-blue-300 mr-1.5">
+                  {String.fromCharCode(65 + index)}.
+                </span>
+                <span className="break-words text-slate-200">{option.label}</span>
+              </button>
+            ))}
+          </div>
+          {answer && (
+            <button type="submit" className={primary + " mt-3 w-full"} disabled={status === "sending"}>
+              {status === "sending" ? t("Đang gửi...", "Sending...") : t("Nộp đáp án", "Submit answer")}
+            </button>
+          )}
+          {status === "error" && (
+            <p role="alert" className="mt-2 text-xs text-red-400">
+              {t("Không gửi được đáp án. Vui lòng thử lại.", "Could not submit answer.")}
+            </p>
+          )}
+        </>
+      )}
+    </form>
+  );
+}
+
+export default function LiveClassroomView({
+  info,
+  userName,
+  enTrans,
+  vnTrans,
+  onExit,
+}: {
+  info: SessionInfo;
+  userName: string;
+  enTrans: TranScript[];
+  vnTrans: TranScript[];
+  onExit: () => void;
 }) {
   const language = useAppLanguage();
-  const t: Text = (vi, en) => language === "vi" ? vi : en;
-  const [chatOpen, setChatOpen] = useState(true);
-  const [penActive, setPenActive] = useState(false);
-  const [captionLangMode, setCaptionLangMode] = useState<CaptionLangFilter>("ALL");
-  const [slides, setSlides] = useState({ page: 1, total: 0 });
+  const t: Text = (vi, en) => (language === "vi" ? vi : en);
+
+  const [activeTab, setActiveTab] = useState<"Chat" | "Q&A" | "Poll">("Chat");
+  const [localMessages, setLocalMessages] = useState<
+    Array<{ id: string; text: string; timestamp: string }>
+  >([]);
   const [groups, setGroups] = useState<QuestionCluster[]>([]);
+  const [wsAnswers, setWsAnswers] = useState<AnswerOutput[]>([]);
   const [inRoomPoll, setInRoomPoll] = useState<Poll | null>(null);
-  const [feedError, setFeedError] = useState(false);
-  const [refresh, setRefresh] = useState(0);
   const [question, setQuestion] = useState("");
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [refresh, setRefresh] = useState(0);
+
   const pending = useRef<{ id: string; text: string; timestamp: string } | null>(null);
-  const speech = useRef<HTMLDialogElement>(null);
-  const [speechDraft, setSpeechDraft] = useState("");
-  const [speechPhase, setSpeechPhase] = useState<"idle" | "opening" | "recording" | "transcribing">("idle");
-  const [speechError, setSpeechError] = useState(false);
-  const stopSpeech = useRef<(() => void) | null>(null);
+  const lastAutoPollId = useRef<string | null>(null);
+
   const isLive = info.status === "LIVE";
   const media = useRoomMedia(isLive);
   const quickPath = "/auth/student/sessions/" + encodeURIComponent(info.id) + "/quick-questions";
-  const materials = "/sinhvien/materials?" + new URLSearchParams({ classId: info.class.id, sessionId: info.id });
-  const onPageChange = useCallback((page: number, total: number) => setSlides({ page, total }), []);
+  const materialsHref =
+    "/sinhvien/materials?" + new URLSearchParams({ classId: info.class.id, sessionId: info.id });
 
-  useEffect(() => () => stopSpeech.current?.(), []);
-
+  // Nạp danh sách câu hỏi đã gửi trong buổi học
   useEffect(() => {
-    if (!isLive) return;
     const request = new AbortController();
     function sync() {
-      void studentService.getQuestionFeed(request.signal).then((feed: { groups: QuestionCluster[] }) => {
-        if (request.signal.aborted) return;
-        setGroups(filterInRoomClusters(feed.groups, info.class.code, info.id));
-        setFeedError(false);
-      }).catch(() => { if (!request.signal.aborted) setFeedError(true); });
+      void studentService
+        .getQuestionFeed(request.signal)
+        .then((feed: { groups: QuestionCluster[] }) => {
+          if (request.signal.aborted) return;
+          setGroups(filterInRoomClusters(feed.groups, info.class.code, info.id));
+        })
+        .catch(() => {});
     }
     sync();
     const timer = window.setInterval(sync, 8000);
-    return () => { request.abort(); window.clearInterval(timer); };
-  }, [info.class.code, info.id, isLive, refresh]);
+    return () => {
+      request.abort();
+      window.clearInterval(timer);
+    };
+  }, [info.class.code, info.id, refresh]);
 
+  // Lắng nghe câu trả lời trực tiếp của giảng viên qua WebSocket /api/v1/ws/qa
+  useEffect(() => {
+    const ws = new WebSocket(aiWsUrl("/api/v1/ws/qa", { session: info.id }), aiWsProtocols());
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "snapshot") {
+          setWsAnswers(msg.answers ?? []);
+        } else if (msg.type === "upsert" && msg.answer) {
+          setWsAnswers((prev) => {
+            const next = prev.filter((a) => a.representative_id !== msg.answer.representative_id);
+            next.push(msg.answer);
+            next.sort(
+              (a, b) => b.total_count - a.total_count || a.answered_at.localeCompare(b.answered_at),
+            );
+            return next;
+          });
+        } else if (msg.type === "remove") {
+          setWsAnswers((prev) => prev.filter((a) => a.representative_id !== msg.representative_id));
+        }
+      } catch {
+        /* ignore malformed ws frame */
+      }
+    };
+    return () => ws.close();
+  }, [info.id]);
+
+  // Kiểm tra câu hỏi nhanh trực tiếp từ giảng viên
   useEffect(() => {
     if (!isLive) return;
     const request = new AbortController();
@@ -193,239 +354,392 @@ export default function LiveClassroomView({ info, userName, enTrans, vnTrans, on
       if (loading) return;
       loading = true;
       try {
-        const { data } = await api.get<{ question: Poll | null }>(quickPath, { signal: request.signal });
-        if (!request.signal.aborted) setInRoomPoll(data.question);
+        const { data } = await api.get<{
+          questions: {
+            id: string;
+            question: string;
+            questionType: string;
+            options: { id: string; text: string; hasImage: boolean }[];
+            myResponse: unknown;
+          }[];
+        }>(quickPath, { signal: request.signal });
+        if (request.signal.aborted) return;
+        const active = data.questions.find(
+          (item) =>
+            ["POLL", "MULTIPLE_CHOICE", "TRUE_FALSE"].includes(item.questionType) &&
+            item.options.length > 0,
+        );
+        const mapped = active
+          ? {
+              id: active.id,
+              text: active.question,
+              answered: Boolean(active.myResponse),
+              options: active.options.map((option) => ({
+                id: option.id,
+                label: option.text,
+                image: option.hasImage,
+              })),
+            }
+          : null;
+        setInRoomPoll(mapped);
+        if (mapped && !mapped.answered && lastAutoPollId.current !== mapped.id) {
+          lastAutoPollId.current = mapped.id;
+          setActiveTab("Poll");
+        }
       } catch {
-        if (!request.signal.aborted) setInRoomPoll(null);
+        /* retry next tick */
       } finally {
         loading = false;
       }
     }
     void loadPoll();
     const timer = window.setInterval(loadPoll, 4000);
-    return () => { request.abort(); window.clearInterval(timer); };
+    return () => {
+      request.abort();
+      window.clearInterval(timer);
+    };
   }, [isLive, quickPath]);
 
-  async function submitQuestion(event: FormEvent) {
-    event.preventDefault();
-    const text = question.trim();
-    if (!isLive || !text || sendState === "sending") return;
-    const draft = pending.current?.text === text ? pending.current :
-      { id: globalThis.crypto?.randomUUID?.() ?? "q-" + Date.now() + "-" + Math.random().toString(36).slice(2), text, timestamp: new Date().toISOString() };
-    pending.current = draft;
-    setSendState("sending");
-    try {
-      const response = await aiFetch("/api/v1/questions?confirm=true", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft),
-        signal: AbortSignal.timeout(15_000),
-      }, info.id);
-      if (!response.ok) throw new Error("Question not confirmed");
-      pending.current = null;
-      setQuestion("");
-      setSendState("sent");
-      setRefresh(value => value + 1);
-    } catch {
-      setSendState("error");
-    }
-  }
-
-  async function recordSpeech() {
-    if (stopSpeech.current) { stopSpeech.current(); return; }
-    setSpeechError(false);
-    setSpeechPhase("opening");
-    let stream: MediaStream | undefined;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!speech.current?.open) {
-        stream.getTracks().forEach(track => track.stop());
-        setSpeechPhase("idle");
-        return;
+  const submitQuestion = useCallback(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      const text = question.trim();
+      if (!isLive || !text || sendState === "sending") return;
+      const draft =
+        pending.current?.text === text
+          ? pending.current
+          : {
+              id:
+                globalThis.crypto?.randomUUID?.() ??
+                `q-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+              text,
+              timestamp: new Date().toISOString(),
+            };
+      pending.current = draft;
+      setSendState("sending");
+      try {
+        const response = await aiFetch(
+          "/api/v1/questions?confirm=true",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(draft),
+            signal: AbortSignal.timeout(15_000),
+          },
+          info.id,
+        );
+        if (!response.ok) throw new Error("Question not confirmed");
+        pending.current = null;
+        setLocalMessages((prev) => [
+          ...prev,
+          {
+            id: draft.id,
+            text: draft.text,
+            timestamp: new Date().toLocaleTimeString("vi-VN", {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          },
+        ]);
+        setQuestion("");
+        setSendState("sent");
+        setRefresh((v) => v + 1);
+      } catch {
+        setSendState("error");
       }
-      const recorder = new MediaRecorder(stream);
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-      recorder.onstop = async () => {
-        window.clearTimeout(timer);
-        stopSpeech.current = null;
-        recorder.stream.getTracks().forEach(track => track.stop());
-        try {
-          if (!speech.current?.open) return;
-          setSpeechPhase("transcribing");
-          const response = await aiFetch("/api/v1/transcribe", {
-            method: "POST", body: new Blob(chunks, { type: recorder.mimeType }), signal: AbortSignal.timeout(30_000),
-          }, null);
-          if (!response.ok) throw new Error("Transcription failed");
-          const { text } = await response.json() as { text: string };
-          if (!text.trim()) throw new Error("Empty recording");
-          if (speech.current?.open) setSpeechDraft(value => [value, text].filter(Boolean).join("\n").slice(0, maxQuestion));
-        } catch {
-          if (speech.current?.open) setSpeechError(true);
-        } finally {
-          setSpeechPhase("idle");
-        }
-      };
-      recorder.start();
-      stopSpeech.current = () => { if (recorder.state === "recording") recorder.stop(); };
-      const timer = window.setTimeout(() => stopSpeech.current?.(), 12_000);
-      setSpeechPhase("recording");
-    } catch {
-      stream?.getTracks().forEach(track => track.stop());
-      setSpeechError(true);
-      setSpeechPhase("idle");
-    }
-  }
+    },
+    [info.id, isLive, question, sendState],
+  );
 
-  const { showEn, showVi } = getVisibleCaptionTracks(captionLangMode);
-  const lastEn = enTrans.at(-1);
-  const lastVi = vnTrans.at(-1);
-  const initials = userName.trim().split(/\s+/).slice(-2).map(part => part[0]).join("").toLocaleUpperCase();
-  const roomMessage = info.status === "SCHEDULED" ? t("Phòng chờ: giảng viên chưa bắt đầu buổi học.", "Waiting for the lecturer to start the lesson.")
-    : t("Buổi học này không còn diễn ra.", "This lesson is no longer active.");
+  const badge =
+    info.status === "LIVE"
+      ? { text: t("Trực tiếp", "Live"), color: "#047857" }
+      : info.status === "SCHEDULED"
+        ? { text: t("Phòng chờ", "Waiting room"), color: "#b45309" }
+        : {
+            text: info.status === "ENDED" ? t("Đã kết thúc", "Ended") : t("Đã hủy", "Cancelled"),
+            color: "#475569",
+          };
 
-  return <div data-testid="student-online-classroom" className="flex min-h-dvh flex-col bg-[#0b132b] text-white lg:h-dvh lg:overflow-hidden">
-    <header className="relative z-30 flex min-h-[60px] flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5 text-[#081a3c] sm:px-7">
-      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-1 sm:flex-nowrap sm:gap-3.5">
-        <span className="text-xl font-bold sm:text-2xl">ClassBridge</span>
-        <span className="hidden h-5 border-l border-blue-200 sm:inline" aria-hidden />
-        <h1 className="min-w-0 text-sm font-semibold sm:truncate sm:text-lg" title={info.class.name + " · " + info.title}>{info.class.name} · {info.title}</h1>
-        <span className={"inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs leading-none font-bold text-white " + (isLive ? "bg-[#ec0012]" : "bg-slate-600")}>
-          <span className="size-2 rounded-full bg-white" />{isLive ? "LIVE ONLINE" : info.status === "SCHEDULED" ? t("PHÒNG CHỜ", "WAITING ROOM") : t("ĐÃ ĐÓNG", "CLOSED")}
-        </span>
-      </div>
-      <div className="ml-auto flex shrink-0 items-center gap-2.5">
-        <div className="inline-flex overflow-hidden rounded-xl border border-slate-200 text-sm font-semibold">
-          {(["en", "vi"] as const).map(value => <button type="button" key={value} aria-pressed={language === value}
-            onClick={() => setAppLanguage(value)} className="cursor-pointer px-2.5 py-1 aria-pressed:bg-[#1d63ed] aria-pressed:text-white">{value === "en" ? "En" : "Vi"}</button>)}
-        </div>
-        <span className="grid size-8 place-items-center rounded-full bg-[#061a4d] text-xs font-bold text-white" aria-hidden>{initials || "CB"}</span>
-        <span className="hidden max-w-56 truncate text-sm font-semibold sm:block">{userName}</span>
-        <div className="[&_.nb-button]:size-8! [&_.nb-button]:text-slate-600! [&_.nb-button:hover]:bg-slate-100! [&_.nb-button:focus-visible]:outline-blue-600! [&_.nb-badge]:border-white! [&_.nb-panel]:right-0!">
-          <NotificationBell />
-        </div>
-      </div>
-    </header>
+  const createdAtIso = info.startedAt ?? new Date().toISOString();
 
-    {isLive && <QAToast />}
-    <div className={"min-h-0 flex-1 lg:grid " + (chatOpen ? "lg:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)]" : "lg:grid-cols-1")}>
-      <main className="flex min-h-0 min-w-0 flex-col gap-3 p-3.5">
-        <div className={"grid flex-1 items-center gap-4 rounded-[20px] bg-white p-3.5 shadow-xl lg:min-h-0 " + (inRoomPoll ? "lg:grid-cols-[minmax(0,2fr)_minmax(240px,1fr)]" : "")}>
-          <div className="relative h-full min-h-[260px] min-w-0 overflow-hidden rounded-xl lg:min-h-0">
-            {isLive ? <>
-              <SlideFollower onPageChange={onPageChange} emptyTitle={t("Giảng viên chưa chia sẻ slide", "No slides shared yet")}
-                emptyDescription={t("Slide sẽ tự hiện và chuyển trang theo giảng viên.", "Slides will appear and follow the lecturer automatically.")} />
-              {media.stream && <div className="absolute inset-0"><StageVideo stream={media.stream} /></div>}
-            </> :
-              <div className="grid h-full place-items-center p-4 text-center text-slate-700" role="status">{roomMessage}</div>}
-            {penActive && <SlideAnnotation key={slides.page} t={t} />}
+  return (
+    <div className="h-dvh w-full bg-[#0b1120] text-slate-200 font-sans overflow-hidden flex flex-col select-none">
+      {isLive && <QAToast />}
+
+      {/* Thanh Header tối đồng bộ mẫu cũ */}
+      <div className="flex flex-wrap justify-between items-center bg-[#0f172a] border-b border-slate-800 pr-4 gap-3 shrink-0">
+        <Header roomtitle={`${info.class.name} · ${info.title}`} thoigiantao={createdAtIso} />
+        <div className="flex items-center gap-2.5 py-2 pl-4 sm:pl-0 ml-auto">
+          <span
+            title="Tài khoản đang đăng nhập"
+            className="text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap bg-blue-600 text-white"
+          >
+            {t("Sinh viên", "Student")}: {userName || "—"}
+          </span>
+          <span className="hidden sm:inline text-xs text-slate-400 whitespace-nowrap">
+            GV {info.lecturerName}
+          </span>
+          <span
+            style={{ background: badge.color }}
+            className="text-[11px] text-white px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap"
+          >
+            {badge.text}
+          </span>
+          <div className="[&_.nb-button]:size-8! [&_.nb-button]:text-slate-300! [&_.nb-button:hover]:bg-slate-800!">
+            <NotificationBell />
           </div>
-          {isLive && inRoomPoll && <QuickPoll key={inRoomPoll.id} poll={inRoomPoll} t={t} path={quickPath} />}
         </div>
+      </div>
 
-        <section className="shrink-0 rounded-[20px] border border-slate-700/70 bg-[#121c35] px-3.5 py-3">
-          <div className="mb-2 flex flex-wrap items-center gap-2.5">
-            <h2 className="text-sm font-semibold text-blue-200/80">{t("DỊCH THUẬT TRỰC TIẾP (LIVE CAPTIONS)", "LIVE CAPTIONS")}</h2>
-            <div className="inline-flex overflow-hidden rounded-xl border border-slate-700 text-xs font-bold" aria-label={t("Ngôn ngữ phụ đề", "Caption language")}>
-              {modes.map(mode => <button key={mode} type="button" aria-pressed={captionLangMode === mode} onClick={() => setCaptionLangMode(mode)}
-                className="cursor-pointer px-2.5 py-1.5 aria-pressed:bg-[#1d63ed]">{mode}</button>)}
+      {/* Băng thông báo khi ở phòng chờ */}
+      {!isLive && (
+        <div className="bg-[#422006] text-[#fcd34d] text-xs sm:text-sm py-2 px-4 text-center shrink-0">
+          {info.status === "SCHEDULED"
+            ? t(
+                "Phòng chờ: giảng viên chưa bắt đầu buổi học. Trang sẽ tự cập nhật khi buổi học bắt đầu.",
+                "Waiting room: the lecturer has not started the lesson yet. This page updates automatically.",
+              )
+            : t("Buổi học này không còn diễn ra.", "This lesson is no longer active.")}
+        </div>
+      )}
+
+      {/* Bố cục 3 cột chuẩn mẫu cũ: Slide bài giảng | Phụ đề song ngữ EN-VN | Hỏi đáp & Q&A */}
+      <main className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden p-3 md:p-4 gap-3 md:gap-4 min-h-0">
+        {/* Cột 1: Slide bài giảng */}
+        <SlideFollower
+          emptyTitle={t("Giảng viên chưa chia sẻ slide", "No slides shared yet")}
+          emptyDescription={t(
+            "Slide sẽ tự hiện ở đây khi giảng viên tải lên và tự chuyển trang theo giảng viên.",
+            "Slides will appear here and follow the lecturer automatically.",
+          )}
+        >
+          {media.stream && (
+            <div className="absolute inset-0 z-10 p-2 bg-slate-950">
+              <StageVideo stream={media.stream} />
             </div>
-            {(lastEn || lastVi) && <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800 px-2 py-1 text-xs text-emerald-300">
-              <BookmarkCheck size={13} />{t("Phụ đề trong phiên", "Captions this session")} ({Math.max(enTrans.length, vnTrans.length)})
-            </span>}
+          )}
+        </SlideFollower>
+
+        {/* Cột 2: Phụ đề trực tiếp 2 khung EN / VN */}
+        <Transcript enTrans={enTrans} vnTrans={vnTrans} />
+
+        {/* Cột 3: Khung tương tác 3 Tab (Chat | Q&A | Poll) */}
+        <aside className="w-full lg:w-80 flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shrink-0 min-h-[300px] lg:h-full">
+          <div className="flex border-b border-slate-800 bg-slate-950/50 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab("Chat")}
+              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+                activeTab === "Chat"
+                  ? "text-blue-400 border-blue-500 bg-slate-800/60"
+                  : "text-slate-400 border-transparent hover:text-slate-200 hover:bg-slate-800/40"
+              }`}
+            >
+              <MessageSquare size={15} />
+              <span>Chat</span>
+              {groups.length > 0 && (
+                <span className="rounded-full bg-slate-800 px-1.5 py-0.2 text-[10px] text-blue-300">
+                  {groups.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("Q&A")}
+              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+                activeTab === "Q&A"
+                  ? "text-blue-400 border-blue-500 bg-slate-800/60"
+                  : "text-slate-400 border-transparent hover:text-slate-200 hover:bg-slate-800/40"
+              }`}
+            >
+              <HelpCircle size={15} />
+              <span>Q&amp;A</span>
+              {wsAnswers.length > 0 && (
+                <span className="rounded-full bg-emerald-900/70 px-1.5 py-0.2 text-[10px] text-emerald-300">
+                  {wsAnswers.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("Poll")}
+              className={`relative flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+                activeTab === "Poll"
+                  ? "text-blue-400 border-blue-500 bg-slate-800/60"
+                  : "text-slate-400 border-transparent hover:text-slate-200 hover:bg-slate-800/40"
+              }`}
+            >
+              <BarChart2 size={15} />
+              <span>Poll</span>
+              {inRoomPoll && !inRoomPoll.answered && (
+                <span className="size-2 rounded-full bg-rose-500 animate-pulse" />
+              )}
+            </button>
           </div>
-          <div aria-live="polite" className="space-y-1 text-sm break-words">
-            {showEn && lastEn && <p><strong className="text-blue-300">{t("Giảng viên", "Lecturer")} (EN): </strong>{lastEn.text}</p>}
-            {showVi && lastVi && <p className="text-emerald-300"><strong>{t("Phụ đề", "Caption")} (VI): </strong>{lastVi.text}</p>}
-            {!(showEn && lastEn) && !(showVi && lastVi) && <p className="text-slate-400">{t("Đang chờ phụ đề…", "Waiting for captions…")}</p>}
+
+          <div className="flex-1 overflow-y-auto p-3.5 flex flex-col gap-2.5 min-h-0">
+            {activeTab === "Chat" && (
+              <>
+                {localMessages.length === 0 && groups.length === 0 ? (
+                  <p className="m-auto text-center text-xs text-slate-500 px-3">
+                    {t(
+                      "Chưa có câu hỏi nào. Hãy gửi câu hỏi ẩn danh bên dưới để giảng viên giải đáp.",
+                      "No questions yet. Ask anonymously below.",
+                    )}
+                  </p>
+                ) : (
+                  <>
+                    {groups.map((group) => (
+                      <article
+                        key={group.id}
+                        className="bg-slate-800/70 border border-slate-700/70 rounded-lg px-3 py-2.5 text-xs text-slate-200"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1 text-[11px] text-slate-400">
+                          <span className="font-semibold text-blue-300">
+                            {t("Ẩn danh", "Anonymous")}
+                          </span>
+                          <span>
+                            {group.questionCount} {t("câu hỏi", "questions")}
+                          </span>
+                        </div>
+                        <p className="break-words text-sm text-slate-100">{group.title}</p>
+                        {group.answer && (
+                          <p className="mt-2 rounded bg-emerald-950/60 border border-emerald-800/50 px-2.5 py-1.5 text-xs text-emerald-300">
+                            <strong>GV: </strong>
+                            {language === "vi"
+                              ? group.answer.vi || group.answer.en
+                              : group.answer.en || group.answer.vi}
+                          </p>
+                        )}
+                      </article>
+                    ))}
+                    {localMessages
+                      .filter(
+                        (m) =>
+                          !groups.some((g) => g.questions.some((q) => q.text.trim() === m.text.trim())),
+                      )
+                      .map((item) => (
+                        <article
+                          key={item.id}
+                          className="bg-slate-800/70 border border-slate-700/70 rounded-lg px-3 py-2.5 text-xs text-slate-200"
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1 text-[11px] text-slate-400">
+                            <span className="font-semibold text-blue-300">{t("Tôi (Ẩn danh)", "Me")}</span>
+                            <time>{item.timestamp}</time>
+                          </div>
+                          <p className="break-words text-sm">{item.text}</p>
+                        </article>
+                      ))}
+                  </>
+                )}
+              </>
+            )}
+
+            {activeTab === "Q&A" &&
+              (wsAnswers.length > 0 ? (
+                wsAnswers.map((a) => (
+                  <article
+                    key={a.representative_id}
+                    className="bg-slate-800/70 border border-slate-700/70 rounded-lg px-3 py-2.5 text-sm text-slate-200"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1 text-[11px] text-blue-300 font-semibold">
+                      <span>
+                        {a.total_count} {t("sinh viên quan tâm", "students asked")}
+                      </span>
+                    </div>
+                    <p className="text-slate-200 break-words">{a.representative_text}</p>
+                    <p className="mt-2 rounded bg-emerald-950/60 border border-emerald-800/50 px-2.5 py-1.5 text-xs text-emerald-300 break-words">
+                      <strong>{t("Giảng viên:", "Lecturer:")} </strong>
+                      {a.answer_text}
+                    </p>
+                  </article>
+                ))
+              ) : (
+                <p className="m-auto text-center text-xs text-slate-500">
+                  {t("Chưa có câu trả lời nào từ giảng viên.", "No lecturer answers yet.")}
+                </p>
+              ))}
+
+            {activeTab === "Poll" &&
+              (inRoomPoll ? (
+                <QuickPollCard poll={inRoomPoll} t={t} path={quickPath} />
+              ) : (
+                <p className="m-auto text-center text-xs text-slate-500">
+                  {t(
+                    "Hiện chưa có câu hỏi kiểm tra nhanh nào đang mở.",
+                    "No active quick poll right now.",
+                  )}
+                </p>
+              ))}
           </div>
-        </section>
+
+          {sendState === "error" && (
+            <p role="alert" className="px-3 py-1.5 text-[11px] text-red-400 bg-red-950/40 border-t border-red-900/50">
+              {t("Không gửi được câu hỏi. Hãy thử lại.", "Could not send question. Please retry.")}
+            </p>
+          )}
+
+          <form
+            onSubmit={submitQuestion}
+            className="p-3 bg-slate-900 border-t border-slate-800 relative flex items-center shrink-0"
+          >
+            <input
+              type="text"
+              value={question}
+              disabled={!isLive || sendState === "sending"}
+              maxLength={maxQuestion}
+              onChange={(e) => {
+                setQuestion(e.target.value);
+                if (sendState !== "idle") setSendState("idle");
+              }}
+              placeholder={
+                isLive
+                  ? t("Hỏi ẩn danh (EN hoặc VI)...", "Ask anonymously (EN or VI)...")
+                  : t("Chờ buổi học bắt đầu để đặt câu hỏi...", "Wait for class to start...")
+              }
+              className="w-full bg-slate-950 border border-slate-700/80 text-xs sm:text-sm text-slate-200 rounded-full pl-4 pr-11 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-500 disabled:opacity-50"
+            />
+            <button
+              type="submit"
+              aria-label={t("Gửi câu hỏi", "Send question")}
+              disabled={!isLive || !question.trim() || sendState === "sending"}
+              className="absolute right-4 p-1.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:text-slate-400 rounded-full text-white transition-colors flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </aside>
       </main>
 
-      {chatOpen && <aside className="flex min-h-0 min-w-0 flex-col border-t border-slate-200 bg-white px-4 py-4.5 text-[#081a3c] lg:border-t-0 lg:border-l">
-        <div className="mb-3.5 flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div><h2 className="text-lg font-bold">{t("Hỏi đáp Ẩn danh / Q&A", "Anonymous Q&A")}</h2><p className="text-sm text-slate-500">{info.title}</p></div>
-          <button type="button" className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100"
-            aria-label={t("Thu Chat", "Hide chat")} onClick={() => setChatOpen(false)}><ChevronRight size={17} /></button>
+      {/* Thanh Footer tối gọn gàng chuẩn mẫu cũ */}
+      <footer className="flex flex-wrap justify-between items-center gap-3 px-4 sm:px-6 py-2.5 bg-[#0f172a] border-t border-slate-800 shrink-0">
+        <span className="text-xs text-slate-400">
+          {t(
+            "Câu hỏi bạn gửi hoàn toàn ẩn danh với cả lớp và được AI gom nhóm cho giảng viên.",
+            "Your questions are anonymous to classmates and grouped by AI for the lecturer.",
+          )}
+        </span>
+        <div className="flex items-center gap-2.5 ml-auto">
+          <Link
+            href={materialsHref}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors"
+          >
+            <BookOpen size={15} />
+            <span>{t("Tài liệu buổi học", "Materials")}</span>
+          </Link>
+          <button
+            type="button"
+            onClick={onExit}
+            className="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <PhoneOff size={15} />
+            <span>{t("Rời lớp", "Leave")}</span>
+          </button>
         </div>
-        <form onSubmit={submitQuestion}>
-          <textarea className={input} aria-label={t("Câu hỏi cho giảng viên", "Question for the lecturer")}
-            placeholder={t("Hỏi giảng viên trong buổi học này…", "Ask the lecturer during this lesson…")} maxLength={maxQuestion} rows={2}
-            disabled={!isLive || sendState === "sending"} value={question} onChange={event => { setQuestion(event.target.value); setSendState("idle"); }} />
-          <div className="my-2 flex min-h-10 items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-sm text-slate-700">
-              <Check size={15} aria-hidden className="rounded-[3px] bg-blue-600 p-0.5 text-white" />
-              {t("Ẩn danh với cả lớp", "Anonymous to the class")}
-            </span>
-            <button type="submit" className={primary + " size-9 px-0"} disabled={!isLive || !question.trim() || sendState === "sending"}
-              aria-label={t("Gửi câu hỏi", "Send question")}><Send size={17} /></button>
-          </div>
-          {sendState === "sent" && <p role="status" className="mb-2 text-sm text-emerald-700">{t("Đã gửi câu hỏi.", "Question sent.")}</p>}
-          {sendState === "error" && <p role="alert" className="mb-2 text-sm text-red-700">{t("Chưa xác nhận được câu hỏi đã lưu. Vui lòng thử lại.", "Could not confirm the question was saved. Please retry.")}</p>}
-        </form>
-        <section className="min-h-0 flex-1 overflow-y-auto">
-          <h3 className="mb-2 text-sm font-semibold">{t("Câu hỏi trong buổi học", "Lesson questions")} ({groups.length})</h3>
-          {feedError && <p role="alert" className="text-sm text-red-700">{t("Không tải được câu hỏi.", "Could not load questions.")}{" "}
-            <button className="cursor-pointer underline" type="button" onClick={() => setRefresh(value => value + 1)}>{t("Thử lại", "Retry")}</button></p>}
-          {!feedError && !groups.length && <p className="text-sm text-slate-500">{t("Chưa có câu hỏi trong buổi học.", "No questions in this lesson yet.")}</p>}
-          {groups.map(group => <details key={group.id} className="mb-2 rounded-2xl bg-slate-100 px-3.5 py-2.5 text-sm">
-            <summary className="cursor-pointer list-none">
-              <strong className="block font-semibold">{group.title}</strong>
-              <span className="text-slate-500">{t("Người gửi: Ẩn danh", "Sender: Anonymous")} · {group.questionCount} {t("câu hỏi", "questions")}</span>
-            </summary>
-            <ul className="mt-2 list-disc space-y-1 pl-4">{group.questions.map(item => <li key={item.id}>{item.text}</li>)}</ul>
-            {group.answer && <p className="mt-2 rounded-lg bg-blue-50 p-2 text-blue-900">{(language === "vi" ? group.answer.vi || group.answer.en : group.answer.en || group.answer.vi)}</p>}
-          </details>)}
-        </section>
-        <Link href={materials} className="mt-4 rounded-2xl border border-blue-200 bg-blue-50 p-3.5 text-sm text-blue-950 hover:bg-blue-100">
-          <strong className="flex items-center gap-2"><Bot size={17} />{t("Tài liệu & ghi chú buổi học", "Lesson materials & notes")}</strong>
-          <span className="mt-1 block text-slate-600">{t("Xem ghi chú tự động đã được lưu cho buổi học", "View the saved automatic lesson notes")}</span>
-        </Link>
-      </aside>}
+      </footer>
     </div>
-
-    <footer className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-slate-800 bg-[#101b39] px-4 py-2.5 sm:px-7">
-      <span className="inline-flex min-h-9 items-center gap-2 rounded-xl bg-slate-800 px-3 font-mono text-sm text-slate-200" title={t("Slide theo giảng viên", "Slides follow the lecturer")}>
-        <ChevronLeft size={15} className="text-slate-500" aria-hidden /> Slide {slides.total ? slides.page + "/" + slides.total : "—"} <ChevronRight size={15} className="text-slate-500" aria-hidden /><Lock size={14} className="text-amber-300" />
-      </span>
-      <div className="order-3 flex flex-wrap gap-2 sm:order-0">
-        <button type="button" className={primary + " min-h-9"} onClick={() => setCaptionLangMode(modes[(modes.indexOf(captionLangMode) + 1) % modes.length])}>
-          <Languages size={16} />{t("Dịch", "Captions")} · {captionLangMode}
-        </button>
-        <button type="button" className={control} disabled={!isLive || speechPhase !== "idle"} onClick={() => { speech.current?.showModal(); void recordSpeech(); }} aria-label={t("Bật micro để nhập câu hỏi", "Use the microphone to draft a question")}><MicOff size={16} />Mic</button>
-        <button type="button" className={control} disabled={!media.isPresenting && (!media.ready || !media.allowStudents || !!media.presenter)}
-          title={!media.allowStudents ? t("Giảng viên chưa mở quyền chia sẻ", "The lecturer has not opened sharing") : undefined}
-          onClick={() => media.isPresenting ? media.stop() : void media.start("screen")}><Lock size={16} />
-          {media.isPresenting ? t("Dừng chia sẻ", "Stop sharing") : media.allowStudents ? t("Chia sẻ màn hình", "Share screen") : t("Chia sẻ (Khóa)", "Share (Locked)")}
-        </button>
-        <button type="button" className={chatOpen ? primary + " min-h-9" : control} aria-expanded={chatOpen} onClick={() => setChatOpen(value => !value)}>
-          <MessageSquare size={16} />{chatOpen ? t("Thu Chat", "Hide chat") : t("Mở Chat", "Show chat")}
-        </button>
-        <button type="button" className={control + " aria-pressed:bg-blue-700"} aria-pressed={penActive} onClick={() => setPenActive(value => !value)}>
-          <PenTool size={16} />{t("Bút tương tác", "Annotation pen")}
-        </button>
-      </div>
-      {media.problem && <span role="status" className="text-sm text-amber-200">{media.problem === "denied"
-        ? t("Quyền chia sẻ đã bị khóa.", "Sharing is locked.")
-        : t("Không thể mở hoặc nhận chia sẻ màn hình.", "Could not start or receive screen sharing.")}</span>}
-      <button type="button" className={primary + " min-h-9 bg-[#ec0012] px-4 hover:bg-red-700"} onClick={onExit}>{t("Rời khỏi", "Leave")}</button>
-    </footer>
-
-    <dialog ref={speech} onClose={() => stopSpeech.current?.()} className="m-auto w-[min(92vw,540px)] rounded-2xl bg-white p-5 text-slate-900 backdrop:bg-slate-950/70">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-lg font-bold">{t("Soạn câu hỏi bằng giọng nói", "Draft a question by voice")}</h2>
-        <button type="button" className="cursor-pointer" onClick={() => speech.current?.close()} aria-label={t("Đóng", "Close")}><X size={19} /></button>
-      </div>
-      <p className="mb-3 text-sm text-slate-600">{t("Ghi âm hoặc nhập nội dung để chuẩn bị câu hỏi cho giảng viên.", "Record or type to draft a question for the lecturer.")}</p>
-      <textarea className={input} rows={4} aria-label={t("Nội dung câu hỏi", "Question draft")} maxLength={maxQuestion} value={speechDraft} onChange={event => setSpeechDraft(event.target.value)} />
-      {speechError && <p role="alert" className="mb-2 text-sm text-red-700">{t("Không nhận dạng được ghi âm. Bạn vẫn có thể nhập nội dung.", "Could not transcribe the recording. You can still type your question.")}</p>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={control} disabled={speechPhase === "opening" || speechPhase === "transcribing"} onClick={() => void recordSpeech()}>
-          {speechPhase === "recording" ? t("Dừng ghi âm", "Stop recording") : speechPhase === "opening" ? t("Đang mở micro…", "Opening microphone…") :
-            speechPhase === "transcribing" ? t("Đang nhận dạng…", "Transcribing…") : t("Ghi âm", "Record")}
-        </button>
-        <button type="button" className={primary} disabled={speechPhase !== "idle" || !speechDraft.trim() || sendState === "sending"} onClick={() => {
-          setQuestion(speechDraft.trim()); setSendState("idle"); setSpeechDraft(""); setChatOpen(true); speech.current?.close();
-        }}>{t("Đưa vào ô câu hỏi", "Use in question box")}</button>
-      </div>
-    </dialog>
-  </div>;
+  );
 }

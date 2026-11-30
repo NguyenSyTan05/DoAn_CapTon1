@@ -76,10 +76,11 @@ function status(item: Item, now: number) {
 }
 
 export default function StudentDashboard({
-  children, joinActions, account, showMyClasses, showQAPage, showSchedulePage, showKeywords, materialFilter, onLogout, joinNotice, membershipVersion,
+  children, joinActions, homeQuickEntry, account, showMyClasses, showQAPage, showSchedulePage, showKeywords, materialFilter, onLogout, joinNotice, membershipVersion,
 }: {
   children: (query: string, language: "vi" | "en", openDetails: (item: Item) => void) => ReactNode;
   joinActions: (language: "vi" | "en") => ReactNode;
+  homeQuickEntry?: (query: string, language: "vi" | "en") => ReactNode;
   account: string;
   showMyClasses: boolean;
   showQAPage?: boolean;
@@ -446,10 +447,12 @@ export default function StudentDashboard({
           ) : showKeywords ? (
             <StudentKeywords language={language} />
           ) : <>
-            <div className={styles.stats}>
-              <Link href={classes}><BookOpen /><strong>{t("Tổng số lớp", "Total classes")}</strong><b>{number(data?.attendance.length ?? 0)}</b></Link>
-            </div>
-            {joinNotice && <p role="status">{t("Đã tham gia lớp", "Joined class")} {joinNotice}</p>}
+            {homeQuickEntry ? homeQuickEntry(query, language) : (
+              <div className={styles.stats}>
+                <Link href={classes}><BookOpen /><strong>{t("Tổng số lớp", "Total classes")}</strong><b>{number(data?.attendance.length ?? 0)}</b></Link>
+              </div>
+            )}
+            {joinNotice && !homeQuickEntry && <p role="status">{t("Đã tham gia lớp", "Joined class")} {joinNotice}</p>}
             <section className={styles.panel} aria-labelledby="today-heading">
               <div className={styles.panelHeading}>
                 <h2 id="today-heading" className={styles.todayHeading}>{t("Lớp học hôm nay", "Today's classes")}</h2>

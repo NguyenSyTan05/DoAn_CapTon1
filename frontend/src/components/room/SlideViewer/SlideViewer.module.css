@@ -1,10 +1,10 @@
 @reference "../../../app/globals.css";
 .container {
-  @apply flex-[3] flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden relative min-h-0 select-none shadow-sm;
+  @apply flex-[3] flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden relative min-h-[260px] lg:min-h-0 select-none shadow-sm;
 }
 
 .headerBadge {
-  @apply absolute top-3 left-3 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-800 flex items-center gap-2 z-10 text-xs shadow-md;
+  @apply absolute top-3 left-3 bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-800 flex items-center gap-2 z-20 text-xs shadow-md;
 }
 
 .badgeTag {
@@ -20,7 +20,7 @@
 }
 
 .contentArea {
-  @apply flex-1 flex flex-col items-center justify-center bg-slate-950/80 p-6 relative overflow-y-auto;
+  @apply flex-1 flex flex-col items-center justify-center bg-slate-950/80 p-4 pt-12 relative overflow-hidden min-h-0;
 }
 
 .emptyBox {
@@ -36,24 +36,19 @@
 }
 
 .emptyDesc {
-  @apply text-slate-500 text-xs max-w-sm mb-6 leading-relaxed;
+  @apply text-slate-400 text-xs max-w-sm mb-5 leading-relaxed;
 }
 
-.container .contentArea {background:white; padding:38px 8px 6px;}
-.container .emptyBox {background:#f7f9fd; border-color:#d7e0ee; color:#253854;max-height:100%;aspect-ratio:auto;}
-.container .emptyTitle {color:#17273f;}
-.container .emptyDesc {color:#52627b;}
-.container .iconWrapper {background:#e9f0ff;color:#3568bd;border:0;}
 .shareBtn {
   @apply flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs font-semibold rounded-xl shadow-lg shadow-blue-600/20 transition-all cursor-pointer;
 }
 
 .viewerWrapper {
-  @apply w-full h-full flex flex-col items-center gap-3;
+  @apply w-full h-full flex flex-col items-center justify-center gap-2.5 min-h-0;
 }
 
 .pdfPage {
-  @apply flex-1 min-h-0 overflow-auto rounded-lg shadow-lg;
+  @apply flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden rounded-lg shadow-lg;
 }
 
 .loadingText {
@@ -61,13 +56,13 @@
 }
 
 .navBar {
-  @apply flex items-center gap-4 bg-slate-900/90 border border-slate-800 rounded-xl px-4 py-2 shrink-0;
+  @apply flex items-center gap-3 bg-slate-900/95 border border-slate-800 rounded-xl px-3.5 py-1.5 shrink-0 z-10;
 }
 
 .navBtn {
-  @apply flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-slate-800 text-slate-200 text-xs font-semibold rounded-lg transition-colors;
+  @apply flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-slate-800 text-slate-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer;
 }
 
 .pageIndicator {
-  @apply text-slate-300 text-xs font-medium min-w-[90px] text-center;
+  @apply text-slate-300 text-xs font-medium min-w-[84px] text-center;
 }
