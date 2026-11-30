@@ -62,6 +62,7 @@ export default function AIClassroomPage() {
 
   const streamRef = useRef<MediaStream | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const pendingPcmRef = useRef<ArrayBuffer[]>([]);
   const isRecordingRef = useRef<boolean>(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
@@ -83,7 +84,13 @@ export default function AIClassroomPage() {
     setter: React.Dispatch<React.SetStateAction<TranScript[]>>,
     id: string,
     text: string,
-  ) => setter((prev) => prev.map((l) => (l.id === id ? { ...l, text } : l)));
+    timestamp = "",
+  ) =>
+    setter((prev) =>
+      prev.some((l) => l.id === id)
+        ? prev.map((l) => (l.id === id ? { ...l, text } : l))
+        : [...prev, { id, speaker: "Giảng viên", text, timestamp }],
+    );
 
   const handleServerMessage = (data: FinalMsg | TranslationMsg | ResultMsg | HistoryMsg) => {
     if (data.type === "history") {
@@ -114,12 +121,14 @@ export default function AIClassroomPage() {
 
   const stopRecording = () => {
     isRecordingRef.current = false;
+    workletRef.current?.port.postMessage({ type: "flush" });
     workletRef.current?.disconnect();
     workletRef.current = null;
     audioCtxRef.current?.close().catch(() => {});
     audioCtxRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    pendingPcmRef.current = [];
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: "end" }));
     }
@@ -129,6 +138,7 @@ export default function AIClassroomPage() {
     let isSubscribed = true;
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
     const base = process.env.NEXT_PUBLIC_WS_URL;
     const asStudent = isStudentRole(authService.getCurrentUser()?.role);
 
@@ -146,9 +156,20 @@ export default function AIClassroomPage() {
       ws = new WebSocket(url);
 
       ws.onopen = () => {
-        if (isSubscribed && !asStudent && ws?.readyState === WebSocket.OPEN) {
+        if (!isSubscribed || ws?.readyState !== WebSocket.OPEN) return;
+        if (!asStudent) {
           ws.send(JSON.stringify({ action: "set_language", language: speechLangRef.current }));
+          while (pendingPcmRef.current.length > 0 && ws.readyState === WebSocket.OPEN) {
+            const buf = pendingPcmRef.current.shift();
+            if (buf) ws.send(buf);
+          }
         }
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+          if (ws?.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ action: "ping" }));
+          }
+        }, 25000);
       };
 
       ws.onmessage = (event) => {
@@ -161,8 +182,12 @@ export default function AIClassroomPage() {
       };
 
       ws.onclose = (event) => {
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
         if (!isSubscribed || event.code === 1008) return;
-        reconnectTimer = setTimeout(connect, 1500);
+        reconnectTimer = setTimeout(connect, 600);
       };
 
       wsRef.current = ws;
@@ -174,6 +199,7 @@ export default function AIClassroomPage() {
       isSubscribed = false;
       clearTimeout(connectTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (pingTimer) clearInterval(pingTimer);
       stopRecording();
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
         ws.close();
@@ -211,8 +237,15 @@ export default function AIClassroomPage() {
       }
       const node = new AudioWorkletNode(ctx, "pcm-processor");
       node.port.onmessage = (event) => {
-        if (event.data?.type === "pcm_data" && wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(event.data.buffer);
+        if (event.data?.type !== "pcm_data") return;
+        const socket = wsRef.current;
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(event.data.buffer);
+        } else if (isRecordingRef.current) {
+          if (pendingPcmRef.current.length >= 60) {
+            pendingPcmRef.current.shift();
+          }
+          pendingPcmRef.current.push(event.data.buffer);
         }
       };
       const mute = ctx.createGain();

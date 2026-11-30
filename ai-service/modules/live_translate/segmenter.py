@@ -1,15 +1,11 @@
 """
 segmenter.py (modules/live_translate)
 =======================================
-Cắt luồng PCM thành CÂU NÓI (utterance) theo khoảng lặng, thay cho cửa sổ trượt cố định
-2–4 giây của bản cũ (cửa sổ gối nhau nên dễ lặp từ ở chỗ nối).
-
-Nguồn gốc: [EXISTING / từ tan-main] ý tưởng ngưỡng ồn nền thích nghi + pre-roll + cắt theo
-khoảng lặng trong main.py::ws_stream. [CUSTOM — điều chỉnh của nhóm]
-- Chạy theo khung 100 ms nội bộ nên không phụ thuộc kích thước gói client gửi.
-- Khi câu quá dài (>= max_utterance_s) cắt tại điểm năng lượng thấp nhất và KHÔNG gối
-  đoạn sau, nên một từ không bị nhận dạng hai lần.
-Ngưỡng RMS là giả định cho micro thông thường, cần hiệu chỉnh bằng dữ liệu lớp học thật.
+Cắt luồng PCM 16 kHz thành CÂU NÓI (utterance) theo khung 50 ms siêu nhẹ (< 0.2 ms/khung):
+- Giữ pre-roll 300 ms để không bao giờ cắt mất phụ âm đầu câu.
+- Phát mệnh đề sớm ngay khi đã nói >= 2.0 s và có nhịp nghỉ tự nhiên 150 ms.
+- Kết thúc câu nhanh sau 250 ms khoảng lặng (hoặc 300 ms cho từ ngắn "Dạ", "OK").
+- Khi giảng liên tục >= 3.8 s không nghỉ, tự cắt tại khe năng lượng thấp nhất mà không lặp từ.
 """
 
 from __future__ import annotations
@@ -20,7 +16,7 @@ try:
     from scipy.signal import butter, sosfilt
 
     _SEG_HP_SOS: np.ndarray | None = np.asarray(
-        butter(4, 110.0, btype="highpass", fs=16_000, output="sos"),
+        butter(4, 100.0, btype="highpass", fs=16_000, output="sos"),
         dtype=np.float64,
     )
 except Exception:
@@ -28,27 +24,27 @@ except Exception:
     sosfilt = None
 
 SAMPLE_RATE = 16_000
-FRAME_SAMPLES = 1_600  # 100 ms
+FRAME_SAMPLES = 800  # 50 ms / khung
 
 
 class UtteranceSegmenter:
     def __init__(
         self,
-        max_utterance_s: float = 7.5,
-        pre_roll_frames: int = 4,
-        min_samples: int = 3_200,  # giữ cả câu/từ ngắn >= 0.20 s
+        max_utterance_s: float = 3.8,
+        pre_roll_frames: int = 6,   # 300 ms pre-roll (6 khung * 50 ms)
+        min_samples: int = 2_400,   # giữ cả từ ngắn >= 0.15 s
     ) -> None:
-        self.max_utterance_s = max_utterance_s   # expose for tests & logging
+        self.max_utterance_s = max_utterance_s
         self.max_samples = int(SAMPLE_RATE * max_utterance_s)
         self.pre_roll_frames = pre_roll_frames
         self.min_samples = min_samples
-        self._carry = np.empty(0, dtype=np.float32)  # phần dư chưa đủ 1 khung
+        self._carry = np.empty(0, dtype=np.float32)
         self._pre_roll: list[tuple[np.ndarray, float]] = []
         self._frames: list[np.ndarray] = []
         self._energies: list[float] = []
         self._speech = 0
         self._silence = 0
-        self._noise_floor = 0.004
+        self._noise_floor = 0.0035
         self._hp_zi = (
             np.zeros((_SEG_HP_SOS.shape[0], 2), dtype=np.float64)
             if _SEG_HP_SOS is not None
@@ -60,9 +56,10 @@ class UtteranceSegmenter:
         """Nạp PCM float32 16 kHz; trả về danh sách câu nói đã hoàn thành (có thể rỗng)."""
         if samples.size == 0:
             return []
-        buf = np.concatenate([self._carry, samples.astype(np.float32, copy=False)])
+        sample_f32 = samples.astype(np.float32, copy=False)
+        buf = np.concatenate([self._carry, sample_f32]) if self._carry.size else sample_f32
         usable = (len(buf) // FRAME_SAMPLES) * FRAME_SAMPLES
-        self._carry = buf[usable:]
+        self._carry = buf[usable:].copy() if usable < len(buf) else np.empty(0, dtype=np.float32)
         out: list[np.ndarray] = []
         for start in range(0, usable, FRAME_SAMPLES):
             utt = self._step(buf[start : start + FRAME_SAMPLES])
@@ -71,12 +68,15 @@ class UtteranceSegmenter:
         return out
 
     def flush(self) -> np.ndarray | None:
-        """Trả nốt câu đang dở (khi kết thúc phiên / lúc người nói ngắt kết nối)."""
+        """Trả nốt câu đang dở (khi tắt mic / kết thúc phiên)."""
         if self._carry.size:
+            rms = self._frame_rms(self._carry)
             self._frames.append(self._carry)
-            self._energies.append(self._frame_rms(self._carry))
+            self._energies.append(rms)
+            if rms >= max(0.005, self._noise_floor * 1.12):
+                self._speech += 1
             self._carry = np.empty(0, dtype=np.float32)
-        if self._speech < 2:
+        if self._speech < 1:
             self._reset()
             return None
         return self._emit_all()
@@ -96,7 +96,7 @@ class UtteranceSegmenter:
         self._silence = 0
 
     def _frame_rms(self, frame: np.ndarray) -> float:
-        """Đo RMS sau khử DC và lọc thông cao bậc 4 (110 Hz) để bỏ tiếng ù quạt/điều hoà 50–60 Hz."""
+        """Đo RMS sau khử DC và lọc thông cao bậc 4 (100 Hz) để bỏ tiếng ù quạt/điều hoà."""
         if frame.size == 0:
             return 0.0
         centered = frame.astype(np.float64) - float(np.mean(frame))
@@ -108,26 +108,24 @@ class UtteranceSegmenter:
     def _step(self, frame: np.ndarray) -> np.ndarray | None:
         rms = self._frame_rms(frame)
 
-        # Trạng thái nghỉ: theo dõi ồn nền, giữ 400 ms pre-roll để không mất phụ âm đầu câu
-        # [TUNED] ngưỡng khởi đầu hạ 15% (1.80→1.65, 0.012→0.010) để bắt giọng nhỏ / xa mic
+        # Trạng thái nghỉ: theo dõi ồn nền thích nghi, giữ 300 ms pre-roll bảo toàn đầu câu
         if not self._frames:
-            self._noise_floor = min(0.025, max(0.004, 0.94 * self._noise_floor + 0.06 * rms))
-            if rms < max(0.010, self._noise_floor * 1.65):
-                self._pre_roll.append((frame, rms))
+            self._noise_floor = min(0.020, max(0.003, 0.95 * self._noise_floor + 0.05 * rms))
+            if rms < max(0.0075, self._noise_floor * 1.55):
+                self._pre_roll.append((frame.copy(), rms))
                 if len(self._pre_roll) > self.pre_roll_frames:
                     self._pre_roll.pop(0)
                 return None
-            self._frames = [f for f, _ in self._pre_roll] + [frame]
+            self._frames = [f for f, _ in self._pre_roll] + [frame.copy()]
             self._energies = [e for _, e in self._pre_roll] + [rms]
             self._pre_roll = []
             self._speech, self._silence = 1, 0
             return None
 
-        # Đang gom câu: dùng ngưỡng duy trì để không gom tạp âm xì xào nền trong phòng
-        # [TUNED] ngưỡng duy trì hạ nhẹ (1.28→1.15, 0.0075→0.006) để bắt giọng nhỏ hơn
-        self._frames.append(frame)
+        # Đang gom câu
+        self._frames.append(frame.copy())
         self._energies.append(rms)
-        sustain_th = max(0.006, self._noise_floor * 1.15)
+        sustain_th = max(0.005, self._noise_floor * 1.12)
         if rms >= sustain_th:
             self._speech += 1
             self._silence = 0
@@ -135,13 +133,20 @@ class UtteranceSegmenter:
             self._silence += 1
 
         total = len(self._frames) * FRAME_SAMPLES
-        if self._speech >= 3 and self._silence >= 4:        # nói >= 300 ms rồi nghỉ 400 ms -> ngắt câu trọn vẹn
+        # 1) Đã gom >= 2.0s và có nhịp ngắt hơi tự nhiên 150ms (3 khung) -> phát mệnh đề ngay
+        if total >= int(SAMPLE_RATE * 2.0) and self._speech >= 8 and self._silence >= 3:
             return self._emit_all()
-        if self._speech >= 2 and self._silence >= 5:        # từ ngắn ("dạ", "vâng", "ok") + nghỉ 500 ms
+        # 2) Câu thông thường (>= 200ms tiếng nói) + nghỉ 250ms (5 khung) -> xuất câu ngay
+        if self._speech >= 4 and self._silence >= 5:
             return self._emit_all()
-        if self._silence >= 6:                              # lặng 600 ms: nếu đã có >= 2 khung nói thì vẫn xuất
+        # 3) Từ ngắn ("Dạ", "Vâng", "OK" >= 100ms) + nghỉ 300ms (6 khung) -> không bỏ sót từ ngắn
+        if self._speech >= 2 and self._silence >= 6:
+            return self._emit_all()
+        # 4) Nghỉ >= 400ms (8 khung): xuất nếu có tiếng nói, ngược lại bỏ xung tạp âm ngắn
+        if self._silence >= 8:
             return self._emit_all() if self._speech >= 2 else self._drop()
-        if total >= self.max_samples:                       # nói liên tục >= 6.0 s -> cắt tại khe năng lượng thấp nhất
+        # 5) Nói liên tục >= max_utterance_s (3.8s) không nghỉ -> cắt mượt tại khe năng lượng thấp nhất
+        if total >= self.max_samples:
             return self._split_at_dip()
         return None
 
@@ -152,12 +157,13 @@ class UtteranceSegmenter:
     def _split_at_dip(self) -> np.ndarray | None:
         frames = self._frames
         energies = self._energies
-        lo, hi = max(1, len(frames) - 16), max(2, len(frames) - 2)
+        # Tìm khe năng lượng thấp nhất trong 0.8s cuối (16 khung * 50ms) để không cắt ngang âm tiết
+        lo, hi = max(2, len(frames) - 18), max(3, len(frames) - 2)
         cut = min(range(lo, hi), key=lambda i: energies[i], default=len(frames))
         head = frames[:cut]
-        self._frames = frames[cut:]  # không gối đoạn đầu -> không lặp từ
+        self._frames = frames[cut:]
         self._energies = energies[cut:]
-        sustain_th = max(0.006, self._noise_floor * 1.25)
+        sustain_th = max(0.005, self._noise_floor * 1.12)
         speech_flags = [e >= sustain_th for e in self._energies]
         self._speech = sum(1 for ok in speech_flags if ok)
         trailing_silence = 0

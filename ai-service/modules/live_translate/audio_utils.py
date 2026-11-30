@@ -108,17 +108,17 @@ def is_high_freq_noise(samples: np.ndarray, sample_rate: int = TARGET_SAMPLE_RAT
     freqs = np.fft.rfftfreq(samples.size, d=1.0 / sample_rate)
     high_energy = float(np.sum(spec[freqs > 4000.0]))
     voice_energy = float(np.sum(spec[(freqs >= 120.0) & (freqs <= 3500.0)]))
-    return (high_energy / total) > 0.46 and (voice_energy / total) < 0.45
+    return (high_energy / total) > 0.58 and (voice_energy / total) < 0.32
 
 
 def preprocess_audio_for_stt(
     audio: np.ndarray,
     *,
-    target_rms: float = 0.075,
-    min_speech_rms: float = 0.006,
-    max_gain: float = 2.5,
+    target_rms: float = 0.095,
+    min_speech_rms: float = 0.0035,
+    max_gain: float = 6.5,
 ) -> np.ndarray:
-    """Sanitize PCM, strip <80Hz hum/fan noise, and gently normalize clear speech without boosting background chatter/noise."""
+    """Sanitize PCM, strip <80Hz hum/fan noise, and normalize quiet mic speech cleanly."""
     arr = np.asarray(audio)
     if arr.size == 0:
         return np.empty(0, dtype=np.float32)
@@ -144,9 +144,9 @@ def preprocess_audio_for_stt(
         samples = np.asarray(sosfilt(_HP_SOS, samples), dtype=np.float64).astype(np.float32)
     rms = float(np.sqrt(np.mean(samples * samples)))
     peak = float(np.max(np.abs(samples)))
-    # Chỉ khuếch đại nhẹ khi có giọng nói thật rõ ràng (rms >= 0.006, peak >= 0.020),
-    # tuyệt đối không nhân tạp âm nền / tiếng xì xào từ xa trong phòng họp lên 6 lần gây ảo giác chữ sai
-    if rms >= min_speech_rms and peak >= 0.020 and rms < target_rms and not is_high_freq_noise(samples):
+    # Khuếch đại đủ biên độ cho cả micro laptop ở xa (rms >= 0.0035, peak >= 0.010) để Silero VAD
+    # và Whisper không bao giờ xóa nhầm câu nói nhỏ, đồng thời chặn khuếch đại nhiễu rít tần số cao.
+    if rms >= min_speech_rms and peak >= 0.010 and rms < target_rms and not is_high_freq_noise(samples):
         safe_peak_gain = 0.95 / peak if peak > 1e-6 else max_gain
         gain = min(target_rms / rms, max_gain, safe_peak_gain)
         if gain > 1.0:

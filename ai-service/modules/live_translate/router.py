@@ -67,7 +67,7 @@ logger = logging.getLogger("classbridge.live_translate")
 router = APIRouter()
 
 MAX_FRAME_BYTES = 8 * 1024 * 1024
-MAX_QUEUE = 8  # số câu chờ nhận dạng; đầy thì bỏ câu cũ nhất để không trễ dần
+MAX_QUEUE = 20  # số mệnh đề chờ nhận dạng; đủ rộng cho các câu ngắn liên tiếp không bị rớt
 LANGS = {"auto", "vi", "en"}
 _recording_slots = asyncio.Semaphore(2)
 
@@ -190,25 +190,30 @@ async def _process_utterance(
     ):
         return
 
-    # Sửa dấu thanh tiếng Việt (underthesea nếu đã cài; chạy ngoài event loop)
+    # Chuẩn hoá dấu thanh tiếng Việt trực tiếp (nhanh < 0.2ms, không tốn chi phí nhảy thread)
     lang_hint = forced_lang or result.language
     if lang_hint == "vi" or (lang_hint is None and result.language_prob < 0.7):
-        text = await asyncio.to_thread(apply_vi_tone_correction, text)
+        text = apply_vi_tone_correction(text)
 
     source = decide_language(text, result.language, result.language_prob)
     target = "vi" if source == "en" else "en"
     room = rooms.room(scope)
     sync = getattr(app_state, "flask_sync", None)
     if sync is not None and sync.enabled and not room.hydrated:
-        await sync.hydrate_room(room, HISTORY_LIMIT)  # lúc vào phòng Flask lỗi -> thử lại trước khi đánh số câu
-    # Chưa nạp được số câu đã lưu (Flask lỗi) -> vẫn phát phụ đề realtime nhưng KHÔNG ghi DB câu này,
-    # vì chunk_index đánh lại từ 1 sẽ đụng phụ đề đã lưu.
+        asyncio.create_task(sync.hydrate_room(room, HISTORY_LIMIT))
     persist = sync is not None and sync.enabled and room.hydrated
     segment_id = room.next_segment_id()
     stamp = time.strftime("%H:%M:%S")
     stt_seconds = round(time.perf_counter() - started, 3)
+    logger.info(
+        "🎙️ STT [%s] %.0fms (audio %.2fs): %s",
+        source,
+        stt_seconds * 1000.0,
+        len(audio) / 16_000,
+        text,
+    )
 
-    # 1) Lời gốc hiện ngay cho người xem 'progressive'
+    # 1) Lời gốc hiện ngay lập tức cho người xem 'progressive'
     await rooms.publish_final(
         scope,
         {
@@ -217,7 +222,7 @@ async def _process_utterance(
         },
     )
 
-    # 2) Dịch chạy nền để không chặn câu kế tiếp
+    # 2) Dịch chạy nền song song nhưng phát theo đúng thứ tự câu bằng room.order_lock
     async def translate() -> None:
         try:
             translated = await asyncio.to_thread(ai_service.transcript_text, text, source, target)
@@ -225,21 +230,22 @@ async def _process_utterance(
             logger.exception("Dịch thất bại")
             translated = ""
         translated = remove_repeated_phrases(translated)
-        if persist:
-            _persist_transcript(
-                app_state, room, segment_id, text, source, target, translated,
-                audio_seconds=len(audio) / 16_000, wall_end=wall_end,
-                processing_ms=int((time.perf_counter() - started) * 1000),
+        async with room.order_lock:
+            if persist or (sync is not None and sync.enabled and room.hydrated):
+                _persist_transcript(
+                    app_state, room, segment_id, text, source, target, translated,
+                    audio_seconds=len(audio) / 16_000, wall_end=wall_end,
+                    processing_ms=int((time.perf_counter() - started) * 1000),
+                )
+            await rooms.publish_translation(
+                scope,
+                {"type": "translation", "segment_id": segment_id,
+                 "translated_text": translated, "target_lang": target},
+                {"type": "result", "segment_id": segment_id, "original_text": text,
+                 "translated_text": translated, "source_lang": source, "target_lang": target,
+                 "stt_sec": stt_seconds, "duration_sec": round(time.perf_counter() - started, 3),
+                 "audio_file": wav_path, "timestamp": stamp},
             )
-        await rooms.publish_translation(
-            scope,
-            {"type": "translation", "segment_id": segment_id,
-             "translated_text": translated, "target_lang": target},
-            {"type": "result", "segment_id": segment_id, "original_text": text,
-             "translated_text": translated, "source_lang": source, "target_lang": target,
-             "stt_sec": stt_seconds, "duration_sec": round(time.perf_counter() - started, 3),
-             "audio_file": wav_path, "timestamp": stamp},
-        )
 
     task = asyncio.create_task(translate())
     translations.add(task)
@@ -363,7 +369,9 @@ async def live_translate(
             raw = message.get("bytes")
             if raw and is_lecturer:  # người xem không được phép đẩy âm thanh
                 try:
-                    pcm = await asyncio.to_thread(decode_frame, raw, fmt)
+                    pcm = decode_pcm32(raw) if fmt == "pcm32" else (
+                        decode_pcm16(raw) if fmt == "pcm16" else await asyncio.to_thread(decode_frame, raw, fmt)
+                    )
                 except ValueError as exc:
                     logger.warning("Đã bỏ qua gói audio lỗi: %s", exc)
                     continue

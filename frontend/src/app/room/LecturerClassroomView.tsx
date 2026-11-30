@@ -228,12 +228,25 @@ function LecturerRoom({
         if (request.signal.aborted) return;
         setAnswers(fetchedAnswers);
 
-        void api
-          .get<{ authors: Author[] }>(path + "/question-authors", { signal: request.signal })
-          .then(({ data }) => {
-            if (!request.signal.aborted) setAuthors(data.authors ?? []);
-          })
-          .catch(() => {});
+        if (questions.length > 0) {
+          void aiFetch("/api/v1/questions/authors", { signal: request.signal }, sid)
+            .then(async (res) => {
+              if (!res.ok || request.signal.aborted) return;
+              const data = (await res.json()) as {
+                authors?: Record<string, { name?: string | null } | string>;
+              };
+              if (!request.signal.aborted && data.authors) {
+                setAuthors(
+                  Object.entries(data.authors).map(([clientId, val]) => ({
+                    clientId,
+                    studentName: typeof val === "string" ? val : (val?.name ?? null),
+                    studentEmail: null,
+                  })),
+                );
+              }
+            })
+            .catch(() => {});
+        }
 
         const sig = JSON.stringify(questions);
         if (sig === previousSig) return;
