@@ -20,10 +20,14 @@ function shouldUseCloudGateway(url: string): boolean {
   }
 }
 
-export function aiHttp(): string {
-  const configured = (process.env.NEXT_PUBLIC_AI_URL || "").trim().replace(/\/$/, "");
+export function resolveServiceOrigin(
+  configuredUrl: string | undefined,
+  browserPort: number,
+  ssrFallback: string,
+): string {
+  const configured = (configuredUrl || "").trim().replace(/\/$/, "");
   if (typeof window === "undefined") {
-    return configured || "http://localhost:8000";
+    return configured || ssrFallback;
   }
   const pageHost = window.location.hostname;
   const isVercelHost = pageHost.includes("vercel.app") || pageHost.includes("vercel.sh");
@@ -31,7 +35,7 @@ export function aiHttp(): string {
     return DEFAULT_CLOUD_GATEWAY;
   }
   if (!configured) {
-    return `${window.location.protocol}//${pageHost}:8000`;
+    return `${window.location.protocol}//${pageHost}:${browserPort}`;
   }
   try {
     const parsed = new URL(configured);
@@ -45,7 +49,11 @@ export function aiHttp(): string {
   return configured;
 }
 
-export function aiWs(): string {
+function aiHttp(): string {
+  return resolveServiceOrigin(process.env.NEXT_PUBLIC_AI_URL, 8000, "http://localhost:8000");
+}
+
+function aiWs(): string {
   return aiHttp().replace(/^http/, "ws");
 }
 
@@ -61,7 +69,7 @@ export function currentSession(): string | null {
 type Param = string | number | boolean | null | undefined;
 
 /** Thêm query vào URL, bỏ qua giá trị rỗng/null. */
-export function withParams(url: string, params: Record<string, Param>): string {
+function withParams(url: string, params: Record<string, Param>): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== null && value !== undefined && value !== "") query.set(key, String(value));
@@ -71,14 +79,14 @@ export function withParams(url: string, params: Record<string, Param>): string {
 }
 
 /** URL REST của backend AI, tự gắn phiên hiện tại nếu đường dẫn chưa có ?session=. */
-export function aiUrl(path: string): string {
+function aiUrl(path: string): string {
   const full = `${aiHttp()}${path}`;
   if (/[?&]session=/.test(path)) return full;
   return withParams(full, { session: currentSession() });
 }
 
 /** Header xác thực cho backend AI: cùng JWT Flask lưu ở localStorage("token"). */
-export function aiAuthHeaders(): Record<string, string> {
+function aiAuthHeaders(): Record<string, string> {
   if (typeof window === "undefined") return {};
   const token = window.localStorage.getItem("token");
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -96,7 +104,7 @@ const AI_ACCESS_MESSAGES = {
 };
 
 // Route REST theo phòng (cần ?session=); /questions/aggregate và /translate chỉ cần token.
-const ROOM_PATH = /^\/api\/v1\/(answers|chatbot|slides|transcripts|questions(?!\/aggregate))(\/|\?|$)/;
+const ROOM_PATH = /^\/api\/v1\/(answers|chatbot|slides|questions(?!\/aggregate))(\/|\?|$)/;
 
 let aiAccessMessage = "";
 let redirectingToLogin = false;

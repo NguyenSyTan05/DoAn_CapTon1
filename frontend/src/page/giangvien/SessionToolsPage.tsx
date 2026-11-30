@@ -16,7 +16,7 @@ type Session = {
   startsAt: string | null;
   status: SessionStatus;
 };
-type Tool = "qna" | "questions" | "answers" | "clusters";
+type Tool = "qna" | "questions" | "answers";
 
 const COPY = {
   vi: {
@@ -26,9 +26,6 @@ const COPY = {
     questionsDescription: "Chọn phiên học đang diễn ra để tạo và quản lý câu hỏi nhanh.",
     answersTitle: "Câu trả lời",
     answersDescription: "Mở phòng học để theo dõi câu hỏi và câu trả lời trong phiên.",
-    clustersTitle: "Gom cụm câu hỏi AI",
-    clustersDescription: "Chọn phiên học để mở bảng điều phối gom cụm câu hỏi theo ngữ nghĩa.",
-    openClusters: "Mở bảng gom cụm AI",
     loading: "Đang tải danh sách phiên học...",
     loadError: "Không thể tải danh sách phiên học. Vui lòng thử lại.",
     empty: "Chưa có phiên học. Hãy tạo phiên trong mục Phòng học trước.",
@@ -47,9 +44,6 @@ const COPY = {
     questionsDescription: "Choose a live session to create and manage quick questions.",
     answersTitle: "Answers",
     answersDescription: "Open a classroom to follow questions and answers in the session.",
-    clustersTitle: "AI Question Clusters",
-    clustersDescription: "Choose a session to open the semantic question clustering dashboard.",
-    openClusters: "Open AI clustering",
     loading: "Loading classroom sessions...",
     loadError: "Could not load classroom sessions. Please try again.",
     empty: "No sessions yet. Create one in Classroom first.",
@@ -78,17 +72,13 @@ export default function SessionToolsPage({ tool }: { tool: Tool }) {
       ? t.qnaTitle
       : tool === "questions"
         ? t.questionsTitle
-        : tool === "clusters"
-          ? t.clustersTitle
-          : t.answersTitle;
+        : t.answersTitle;
   const description =
     tool === "qna"
       ? t.qnaDescription
       : tool === "questions"
         ? t.questionsDescription
-        : tool === "clusters"
-          ? t.clustersDescription
-          : t.answersDescription;
+        : t.answersDescription;
 
   useEffect(() => {
     let active = true;
@@ -109,10 +99,6 @@ export default function SessionToolsPage({ tool }: { tool: Tool }) {
   }, []);
 
   const openSession = (session: Session) => {
-    if (tool === "clusters") {
-      window.open(`/dashboard/teacher?session=${encodeURIComponent(session.id)}`, "_blank");
-      return;
-    }
     if (tool === "questions" && session.status === "live") {
       navigate(`/giangvien/classroom/${encodeURIComponent(session.id)}/cauhoi`);
       return;
@@ -133,7 +119,7 @@ export default function SessionToolsPage({ tool }: { tool: Tool }) {
     <section className={styles.page}>
       <header className={styles.header}>
         <div className={styles.titleIcon} aria-hidden="true">
-          {tool === "questions" || tool === "clusters" ? <Sparkles size={22} /> : <MessageSquareText size={22} />}
+          {tool === "questions" ? <Sparkles size={22} /> : <MessageSquareText size={22} />}
         </div>
         <div>
           <h1>{title}</h1>
@@ -175,13 +161,11 @@ export default function SessionToolsPage({ tool }: { tool: Tool }) {
                 className={styles.action}
                 onClick={() => openSession(session)}
               >
-                {tool === "clusters"
-                  ? t.openClusters
-                  : tool === "questions" && session.status === "live"
-                    ? t.manageQuestions
-                    : session.status === "live"
-                      ? t.openRoom
-                      : t.details}
+                {tool === "questions" && session.status === "live"
+                  ? t.manageQuestions
+                  : session.status === "live"
+                    ? t.openRoom
+                    : t.details}
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
             </article>

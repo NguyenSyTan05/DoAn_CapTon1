@@ -21,7 +21,6 @@ import styles from "./classroom.module.css";
 const COPY = {
   vi: {
     title: "Phòng học",
-    subtitle: "Quản lý các phiên học",
     addSession: "Đi tới lớp học để quản lý lịch phiên",
     search: "Tìm theo tên phiên hoặc lớp...",
     searchLabel: "Tìm kiếm phiên học",
@@ -46,7 +45,6 @@ const COPY = {
   },
   en: {
     title: "Classroom",
-    subtitle: "Manage classroom sessions",
     addSession: "Go to My Classes to manage session schedules",
     search: "Search by session or class name...",
     searchLabel: "Search sessions",

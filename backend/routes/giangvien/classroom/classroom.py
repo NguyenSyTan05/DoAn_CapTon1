@@ -1,13 +1,13 @@
 import secrets
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify
-from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
 from extensions import db
+from user_lookup import current_lecturer_id
 
 
 lecturer_classroom_bp = Blueprint(
@@ -65,24 +65,6 @@ CLASSROOM_SESSIONS_SQL = text(
     ORDER BY cs.start_time ASC
     """
 )
-
-
-def _lecturer_id():
-    email = get_jwt_identity()
-    if not isinstance(email, str):
-        return None
-
-    return db.session.execute(
-        text(
-            """
-            SELECT lecturer_id::text
-            FROM lecturers
-            WHERE lower(email) = lower(:email)
-              AND is_active = TRUE
-            """
-        ),
-        {"email": email},
-    ).scalar_one_or_none()
 
 
 def _recurrence_end_date(rule):
@@ -237,7 +219,7 @@ def _materialize_existing_recurring_sessions(lecturer_id):
 @lecturer_classroom_bp.route("/classroom-sessions", methods=["GET"])
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def list_classroom_sessions():
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 

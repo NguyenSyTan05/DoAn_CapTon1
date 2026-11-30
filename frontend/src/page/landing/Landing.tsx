@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { setAppLanguage, useAppLanguage } from "@/lib/language";
 import { Link } from "@/lib/router-compat";
 import { useStoredSession } from "@/lib/session";
 import SiteHeader from "@/components/shell/site-header";
@@ -79,45 +79,11 @@ const copy = {
   },
 } as const;
 
-function subscribeToLanguage(onStoreChange: () => void) {
-  window.addEventListener("storage", onStoreChange);
-  window.addEventListener("classbridge-language-change", onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStoreChange);
-    window.removeEventListener("classbridge-language-change", onStoreChange);
-  };
-}
-
-function getLanguageSnapshot(): "vi" | "en" {
-  return localStorage.getItem("app_lang") === "en" ? "en" : "vi";
-}
-
-function getServerLanguageSnapshot(): "vi" {
-  return "vi";
-}
-
 export default function Landing() {
   const session = useStoredSession();
   const startHref = session ? session.home : "/login";
-  const language = useSyncExternalStore(
-    subscribeToLanguage,
-    getLanguageSnapshot,
-    getServerLanguageSnapshot,
-  );
+  const language = useAppLanguage();
   const text = copy[language];
-
-  useEffect(() => {
-    document.documentElement.lang = language;
-  }, [language]);
-
-  const changeLanguage = (nextLanguage: "vi" | "en") => {
-    localStorage.setItem("app_lang", nextLanguage);
-    window.dispatchEvent(
-      new CustomEvent("classbridge-language-change", {
-        detail: nextLanguage.toUpperCase(),
-      }),
-    );
-  };
 
   const handleLogout = async () => {
     try {
@@ -133,7 +99,7 @@ export default function Landing() {
     <div className={styles.container}>
       <SiteHeader
         language={language}
-        onLanguageChange={changeLanguage}
+        onLanguageChange={setAppLanguage}
         session={session}
         onLogout={handleLogout}
       />

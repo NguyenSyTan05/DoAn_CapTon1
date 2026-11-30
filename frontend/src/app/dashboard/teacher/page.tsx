@@ -1,7 +1,7 @@
 "use client";
 
 import { aiFetch } from "../../../lib/ai";
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./dashboard_teacher.module.css";
 

@@ -3,7 +3,7 @@ main.py
 =======
 ClassBridge AI Backend — điểm vào FastAPI: cấu hình CORS (hỗ trợ mạng LAN),
 middleware đo độ trễ `p50/p95/p99`, endpoint `/api/v1/metrics` và gộp tất cả
-các router nghiệp vụ (Live Translate, Q&A, Gom cụm, Slide, Tóm tắt AI, RAG Chatbot).
+các router nghiệp vụ (Live Translate, Q&A, Gom cụm, Slide, RAG Chatbot).
 """
 
 from __future__ import annotations

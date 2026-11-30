@@ -3,7 +3,7 @@ deck_store.py (modules/slides)
 ================================
 Bộ slide (PDF) mà giảng viên chia sẻ trong MỘT phiên học: file PDF, tên file,
 phiên bản (tăng mỗi lần upload lại), số trang hiện tại và văn bản trích xuất
-từng trang (`slide_texts`) phục vụ Tóm tắt bài giảng AI & Chatbot Hỏi đáp RAG.
+từng trang (`slide_texts`) phục vụ lưu trữ bài giảng & Chatbot Hỏi đáp RAG.
 """
 
 from __future__ import annotations

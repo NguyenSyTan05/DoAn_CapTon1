@@ -35,10 +35,6 @@ export default function Header({ user: authenticatedUser }) {
   const avatarLetter = displayName.trim().charAt(0).toLocaleUpperCase() || "A";
 
   useEffect(() => {
-    document.documentElement.lang = language;
-  }, [language]);
-
-  useEffect(() => {
     const handleClickOutside = (event) => {
       if (!profileRef.current?.contains(event.target)) {
         setIsProfileOpen(false);

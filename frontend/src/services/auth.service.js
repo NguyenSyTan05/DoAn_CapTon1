@@ -28,11 +28,6 @@ const sendRegistrationVerification = async (email) => {
   return res.data;
 };
 
-const checkRegistrationEmail = async (email, studentCode) => {
-  const res = await api.post("/auth/email/check", { email, studentCode });
-  return res.data;
-};
-
 const verifyRegistrationCode = async (challengeId, selectedNumber) => {
   const res = await api.post("/auth/verification/verify", {
     challengeId,
@@ -58,14 +53,14 @@ const changePassword = async (currentPassword, newPassword, confirmPassword) => 
 let pendingResetEmail = "";
 let pendingResetToken = "";
 
-const sendForgotPasswordVerification = async (email) => {
+const requestPasswordReset = async (email) => {
   pendingResetEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
   pendingResetToken = "";
   const res = await api.post("/auth/password/forgot/send", { email });
   return res.data;
 };
 
-const verifyForgotPasswordCode = async (challengeId, selectedNumber) => {
+const verifyPasswordReset = async (challengeId, selectedNumber) => {
   const res = await api.post("/auth/password/forgot/verify", {
     challengeId,
     selectedNumber,
@@ -76,35 +71,25 @@ const verifyForgotPasswordCode = async (challengeId, selectedNumber) => {
   return res.data;
 };
 
-const resetForgotPassword = async (resetData) => {
-  const res = await api.post("/auth/password/forgot/reset", resetData);
-  return res.data;
-};
-
-const requestPasswordReset = (email) => sendForgotPasswordVerification(email);
-const verifyPasswordReset = (challengeId, selectedNumber) =>
-  verifyForgotPasswordCode(challengeId, selectedNumber);
-const resetPassword = (challengeId, password, confirmPassword) =>
-  resetForgotPassword({
+const resetPassword = async (challengeId, password, confirmPassword) => {
+  const res = await api.post("/auth/password/forgot/reset", {
     email: pendingResetEmail,
     challengeId,
     resetToken: pendingResetToken,
     password,
     confirmPassword,
   });
+  return res.data;
+};
 
 const authService = {
   login,
   logout,
   getCurrentUser,
-  checkRegistrationEmail,
   sendRegistrationVerification,
   verifyRegistrationCode,
   registerAccount,
   changePassword,
-  sendForgotPasswordVerification,
-  verifyForgotPasswordCode,
-  resetForgotPassword,
   requestPasswordReset,
   verifyPasswordReset,
   resetPassword,

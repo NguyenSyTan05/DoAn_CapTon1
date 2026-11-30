@@ -2,7 +2,7 @@
 
 > **AI-powered bilingual (EN ↔ VI) classroom platform for EMI (English-Medium Instruction) courses.**
 
-ClassBridge provides live lecture transcription, real-time translation, semantic Q&A clustering, RAG-based chatbot, and a lesson-summary engine. Three roles are supported: **Admin**, **Giảng viên (Lecturer)**, and **Sinh viên (Student)**.
+ClassBridge provides live lecture transcription, real-time translation, semantic Q&A clustering, and a RAG-based chatbot. Three roles are supported: **Admin**, **Giảng viên (Lecturer)**, and **Sinh viên (Student)**.
 
 ---
 
@@ -26,7 +26,6 @@ ClassBridge provides live lecture transcription, real-time translation, semantic
 | EN ↔ VI translation | NLLB-200 (HuggingFace Transformers) translates every utterance bidirectionally |
 | Semantic Q&A clustering | MiniLM-L12-v2 embeds student questions; `ThresholdGraphClustering` (`connected_components`) groups duplicates |
 | RAG chatbot | Students ask about slide content & transcripts; MiniLM + Qdrant retrieves grounded answers |
-| Lesson summary | Hybrid extractive + optional OpenAI/Ollama LLM overview with comprehension heatmap |
 | Audit log | Every API request is recorded in `audit_logs` with actor role, IP, and JSONB details |
 
 ### Tech Stack
@@ -75,7 +74,6 @@ DemoMidTerm-master/
 │   │   ├── governor.py        # 429/504 counters
 │   │   └── lifespan.py        # FastAPI startup/shutdown (model loading)
 │   ├── modules/
-│   │   ├── summary/           # Lesson summary generator
 │   │   ├── question_clustering/  # Semantic question aggregator
 │   │   ├── rag_chatbot/       # RAG chatbot (Qdrant + MiniLM)
 │   │   ├── live_translate/    # WebSocket live translation
@@ -218,9 +216,6 @@ cp .env.example .env   # then edit — see table below
 | `QDRANT_URL` | — | `http://127.0.0.1:6333` | Omit to use in-memory vector search only |
 | `AI_STORAGE_BACKEND` | — | `memory` | `memory` (RAM + local JSON) or `postgres` (PostgreSQL write-through) |
 | `RAG_SIMILARITY_THRESHOLD` | — | `0.32` | Minimum confidence threshold for grounded RAG answers |
-| `SUMMARY_LLM_BASE_URL` | — | — | `http://127.0.0.1:11434/v1` (Ollama) for LLM-enhanced summaries |
-| `SUMMARY_LLM_MODEL` | — | `qwen2.5:7b` | Any OpenAI-compatible model name |
-| `SUMMARY_LLM_API_KEY` | — | `ollama` | API key for external LLM provider |
 | `LOG_LEVEL` | — | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
 ### 6. Frontend setup
@@ -330,23 +325,6 @@ cd frontend && npm run test
 #### `GET /ready` — Readiness probe (checks DB)  
 **Response `200`** `{ "status": "ready", "db": "ok" }`  
 **Response `503`** `{ "status": "not_ready", "db": "unreachable" }`
-
----
-
-### AI Service — Summary
-
-#### `POST /api/v1/summaries/generate?session=<session_id>`
-**Headers:** `Authorization: Bearer <token>`
-
-**Request**
-```json
-{
-  "lesson_title": "Deadlock & Starvation",
-  "lecturer_notes": "Nhấn mạnh ví dụ dining philosophers"
-}
-```
-
-**Response `200`** — `LessonSummaryRecord` with fields: `session_id`, `lesson_title`, `overview`, `overview_en`, `lecture_structure[]`, `key_concepts[]`, `vocabulary[]`, `examples[]`, `key_takeaways[]`, `further_clarification[]`, `heatmap[]`, `generation_status`, `updated_at`.
 
 ---
 

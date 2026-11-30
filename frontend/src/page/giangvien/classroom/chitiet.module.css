@@ -179,25 +179,6 @@
   cursor: not-allowed;
 }
 
-.btnSecondary {
-  background-color: #ffffff;
-  color: #334155;
-  border: 1px solid #cbd5e1;
-  padding: 10px 16px;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: 14px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  transition: background 0.2s;
-}
-
-.btnSecondary:hover {
-  background-color: #f1f5f9;
-}
-
 .btnDanger {
   background-color: #dc2626;
   color: white;
@@ -475,52 +456,6 @@
   cursor: pointer;
 }
 
-.summaryCard {
-  margin-top: 16px;
-}
-
-.summaryList {
-  display: grid;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.summaryItem {
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  color: #334155;
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.summaryItem h3,
-.summaryItem h4 {
-  margin: 0 0 8px;
-  color: #0f172a;
-}
-
-.summaryItem section {
-  margin-top: 16px;
-}
-
-.summaryItem dl,
-.summaryItem ul {
-  margin: 4px 0;
-  padding-left: 20px;
-}
-
-.summaryItem dt {
-  font-weight: 600;
-}
-
-.summaryItem dd {
-  margin-left: 12px;
-}
-
 .slidePreviewImage,
 .pdfPreview {
   display: block;
@@ -601,34 +536,6 @@
   line-height: 1.4;
 }
 
-/* Modal Styles */
-.modalOverlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-}
-
-.modalContent {
-  background: white;
-  border-radius: 12px;
-  width: 100%;
-  max-width: 480px;
-  box-shadow:
-    0 20px 25px -5px rgba(0, 0, 0, 0.1),
-    0 10px 10px -5px rgba(0, 0, 0, 0.04);
-  animation: modalIn 0.2s ease-out;
-  overflow: hidden;
-}
-
 @keyframes modalIn {
   from {
     transform: translateY(20px);
@@ -638,62 +545,6 @@
     transform: translateY(0);
     opacity: 1;
   }
-}
-
-.modalHeader {
-  padding: 20px 24px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.modalHeader h3 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.modalBody {
-  padding: 24px;
-}
-
-.modalBody p {
-  margin: 0 0 12px 0;
-  font-size: 14px;
-  color: #334155;
-  line-height: 1.5;
-}
-
-.modalHighlightBox {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.modalHighlightBox strong {
-  color: #0f172a;
-  font-size: 15px;
-}
-
-.modalHighlightBox span {
-  color: #64748b;
-  font-size: 13px;
-}
-
-.modalNotice {
-  font-size: 13px;
-  color: #475569;
-}
-
-.modalTip {
-  font-size: 12px;
-  color: #64748b;
-  font-style: italic;
-  margin-bottom: 0 !important;
 }
 
 .errorAlert {
@@ -707,15 +558,6 @@
   align-items: center;
   gap: 8px;
   margin-top: 12px;
-}
-
-.modalFooter {
-  padding: 16px 24px;
-  background: #f8fafc;
-  border-top: 1px solid #e2e8f0;
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
 }
 
 .spinning {

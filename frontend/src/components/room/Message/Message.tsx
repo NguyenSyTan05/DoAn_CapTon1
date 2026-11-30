@@ -1,6 +1,6 @@
 "use client";
 import { aiWsUrl } from '../../../lib/ai';
-import React, { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import styles from './Message.module.css';
 import { Send, MessageSquare, HelpCircle, BarChart2 } from "lucide-react";
 import{ChatMessage} from '../../../types';

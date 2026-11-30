@@ -36,13 +36,6 @@
   padding: 20px;
 }
 
-.brand {
-  font-size: 18px;
-  font-weight: bold;
-  color: var(--text);
-  margin-bottom: 24px;
-}
-
 .logoArea {
   display: flex;
   align-items: center;
@@ -80,16 +73,6 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.active {
-  background: var(--accent);
-  color: #ffffff;
-}
-
-.active:hover {
-  background: var(--accent);
-  color: #ffffff;
 }
 
 .sidebarDivider {
@@ -156,19 +139,6 @@
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.bellButton {
-  border: 1px solid #263252;
-  background: #111a33;
-  border-radius: 50%;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #d3dcf0;
-  cursor: pointer;
 }
 
 .avatar {
@@ -282,12 +252,6 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-
-.viewAll {
-  font-size: 14px;
-  color: var(--accent);
-  text-decoration: none;
 }
 
 .tabs {
@@ -561,49 +525,6 @@
   background: transparent;
   color: var(--text);
   font-size: 14px;
-}
-
-.selectFieldChevron {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-/* Ô tên của bạn — nhãn nhỏ nổi trên viền, giống Zoom */
-.nameField {
-  position: relative;
-  margin-bottom: 18px;
-  margin-top: 10px;
-}
-
-.nameFieldLabel {
-  position: absolute;
-  top: -9px;
-  left: 10px;
-  background: var(--surface);
-  padding: 0 4px;
-  font-size: 11px;
-  color: var(--accent);
-}
-
-.nameFieldInput {
-  width: 100%;
-  border: 1.5px solid var(--accent);
-  border-radius: 8px;
-  padding: 12px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 14px;
-  outline: none;
-}
-
-.checkboxRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 10px;
-  cursor: pointer;
 }
 
 .modalActions {

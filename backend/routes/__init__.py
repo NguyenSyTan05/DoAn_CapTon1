@@ -1,6 +1,5 @@
 import importlib
 
-from routes.check_registration_email import check_registration_email_bp
 from routes.chat import chat_bp
 from routes.chatbot import chatbot_bp
 from routes.notifications import notifications_bp
@@ -32,7 +31,6 @@ from routes.verify_verification import verify_verification_bp
 
 route_blueprints = (
     activity_bp,
-    check_registration_email_bp,
     chat_bp,
     chatbot_bp,
     notifications_bp,

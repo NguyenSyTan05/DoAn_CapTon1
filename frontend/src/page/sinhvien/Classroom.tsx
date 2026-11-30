@@ -208,7 +208,7 @@ export default function StudentClassroom() {
         void studentService.leaveSession(sessionId).catch(() => {});
       }
     };
-  }, [sessionId, loadQuickQuestions]);
+  }, [sessionId, loadMaterials, loadQuickQuestions]);
 
   useEffect(() => {
     if (!sessionId || info?.status !== "LIVE") return;

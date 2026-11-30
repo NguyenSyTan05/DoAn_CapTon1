@@ -166,13 +166,6 @@
   background: #f9fbff;
 }
 
-.typeCardActive {
-  border-color: #4a7fd0;
-  color: #1f4f91;
-  background: #f1f6ff;
-  box-shadow: inset 0 0 0 1px #4a7fd0;
-}
-
 .typeCard strong {
   font-size: 13px;
 }
@@ -656,7 +649,7 @@
   }
 
   .builder,
-  .savedCard {
+.savedCard {
     padding: 16px 13px;
   }
 
@@ -684,7 +677,7 @@
   }
 
   .cancelButton,
-  .submitButton {
+.submitButton {
     width: 100%;
   }
 }

@@ -106,10 +106,6 @@ class RoomRegistry:
         if room:
             room.subscribers = [s for s in room.subscribers if s.websocket is not websocket]
 
-    def viewer_count(self, session: str) -> int:
-        room = self._rooms.get(session)
-        return len(room.subscribers) if room else 0
-
     # ------------------------------------------------------------------
     async def _send(self, room: Room, subscriber: _Subscriber, message: dict[str, Any]) -> None:
         try:

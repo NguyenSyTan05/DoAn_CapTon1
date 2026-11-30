@@ -19,8 +19,7 @@
 .languageSelect,
 .controlButton,
 .exitButton,
-.quickQuestionButton,
-.iconButton {
+.quickQuestionButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -285,12 +284,6 @@
   background: #94a3b8;
 }
 
-.languageTag {
-  margin-left: auto;
-  color: #6a7c93;
-  font-size: 11px;
-}
-
 .directionButton {
   margin-left: auto;
 }
@@ -375,33 +368,6 @@
   width: 6px;
   height: 6px;
   flex-basis: 6px;
-}
-
-.subtitlePreview {
-  display: flex;
-  gap: 11px;
-  padding: 15px;
-  border: 1px solid #e0e9f4;
-  border-radius: 10px;
-  color: #416a9d;
-  background: #f6f9fe;
-}
-
-.subtitlePreview > div {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.subtitlePreview strong {
-  color: #27374d;
-  font-size: 13px;
-}
-
-.subtitlePreview span {
-  color: #6c7d93;
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .micSetupButton {

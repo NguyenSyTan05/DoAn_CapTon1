@@ -57,55 +57,6 @@
   backdrop-filter: blur(14px);
 }
 
-/* Nút Mạng Xã Hội */
-.social-login {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 0.65rem;
-  margin: 0.75rem 0 1rem;
-}
-
-.social-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #4285f4;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
-  transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.social-btn:nth-child(2) {
-  background: #1877f2;
-  color: #ffffff;
-}
-
-.social-btn:nth-child(3) {
-  background: #ffffff;
-  color: #111214;
-}
-
-.social-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
-}
-
-.social-icon {
-  display: block;
-  width: 1.25rem;
-  height: 1.25rem;
-  object-fit: contain;
-}
-
 /* Chữ chia cách HOẶC ĐĂNG NHẬP... */
 .text {
   text-align: center;
@@ -180,14 +131,6 @@
   margin-bottom: 1rem;
 }
 
-.remember-pass {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: #9ca3af;
-  cursor: pointer;
-}
-
 .forgot-pass {
   color: #8edbff;
   text-decoration: none;
@@ -219,8 +162,6 @@
   box-shadow: 0 12px 24px -5px rgba(37, 99, 235, 0.55);
 }
 
-
-
 /* ---- Bổ sung khi ghép vào frontend Vite ---- */
 .error-box {
   background: rgba(155, 41, 54, 0.24);
@@ -231,13 +172,6 @@
   margin-bottom: 1rem;
   font-size: 0.85rem;
   text-align: center;
-}
-
-.field-error {
-  color: #fca5a5;
-  font-size: 0.78rem;
-  margin: 0.3rem 0 0;
-  text-align: left;
 }
 
 .eye-btn {
@@ -263,24 +197,15 @@
   margin: 1rem 0 0;
 }
 
-.register-prompt a,
-.back-home {
+.register-prompt a {
   color: #8edbff;
   text-decoration: none;
   font-weight: 500;
   transition: color 0.2s ease;
 }
 
-.register-prompt a:hover,
-.back-home:hover {
+.register-prompt a:hover {
   color: #bfdbfe;
-}
-
-.back-home {
-  display: block;
-  text-align: center;
-  margin-top: 1rem;
-  font-size: 0.8rem;
 }
 
 .container a,
@@ -292,7 +217,7 @@
 
 @media (hover: hover) {
   .container a:hover,
-  .container button:hover {
+.container button:hover {
     transform: translateY(-2px) scale(1.02);
   }
 }
@@ -309,14 +234,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .container a,
-  .container button,
-  .form-input {
+.container button,
+.form-input {
     transition: none;
   }
 
   .container a:hover,
-  .container button:hover,
-  .btn-submit:hover {
+.container button:hover,
+.btn-submit:hover {
     transform: none;
   }
 }

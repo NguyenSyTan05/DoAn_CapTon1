@@ -111,36 +111,21 @@
 }
 
 .navItem,
-.navItemChild,
-.welcomeDateTime,
-.welcomeTime,
 .statCardTop,
 .panelTitleRow,
 .panelHeaderRow,
 .distributionRow,
-.legendRow,
-.classNameCell {
+.legendRow {
   display: flex;
   align-items: center;
 }
 
-.tableAvatar {
-  display: inline-grid;
-  flex: 0 0 auto;
-  place-items: center;
-  color: #fff;
-  background: #2563eb;
-  border-radius: 10px;
-}
-
-.navMenu,
-.navGroup {
+.navMenu {
   display: grid;
   gap: 5px;
 }
 
-.navItem,
-.navItemChild {
+.navItem {
   width: 100%;
   gap: 12px;
   padding: 11px 12px;
@@ -154,9 +139,7 @@
 }
 
 .navItem:hover,
-.navItemChild:hover,
-.navItemActive,
-.navItemChildActive {
+.navItemActive {
   color: #1d4ed8;
   background: #eff6ff;
 }
@@ -165,35 +148,9 @@
   flex: 1;
 }
 
-.navChildren {
-  display: grid;
-  gap: 3px;
-  padding-left: 28px;
-}
-
-.navItemChild {
-  padding: 9px 12px;
-  font-size: 13px;
-}
-
-.navChevron {
-  transition: transform 150ms ease;
-}
-
-.navChevronOpen {
-  transform: rotate(180deg);
-}
-
 .contentArea {
   min-width: 0;
   flex: 1;
-}
-
-.tableAvatar {
-  width: 30px;
-  height: 30px;
-  font-size: 13px;
-  font-weight: 700;
 }
 
 .main {
@@ -221,27 +178,10 @@
   font-size: clamp(20px, 2vw, 26px);
 }
 
-.welcomeSubtitle,
-.welcomeDate,
-.welcomeTime {
+.welcomeSubtitle {
   margin: 7px 0 0;
   color: rgb(255 255 255 / 84%);
   font-size: 13px;
-}
-
-.welcomeDateTime {
-  flex-direction: column;
-  align-items: flex-end;
-  white-space: nowrap;
-}
-
-.welcomeDate {
-  margin: 0;
-  font-weight: 600;
-}
-
-.welcomeTime {
-  gap: 6px;
 }
 
 .statsGrid {
@@ -279,8 +219,7 @@
 }
 
 .statIconBlue,
-.legendDotBlue,
-.chartLegendDotAccounts {
+.legendDotBlue {
   color: #2563eb;
   background: #eff6ff;
 }
@@ -376,64 +315,10 @@
   box-shadow: 0 1px 3px rgb(16 24 40 / 12%);
 }
 
-.quickActionsGrid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.quickActionPrimary,
-.quickActionBlue,
-.quickActionGreen,
-.quickActionOrange {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 14px;
-  color: #fff;
-  font-weight: 600;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.quickActionPrimary,
-.quickActionBlue {
-  background: #2563eb;
-}
-
-.quickActionGreen {
-  background: #16a34a;
-}
-
-.quickActionOrange {
-  background: #ea580c;
-}
-
-.threeColumn,
-.twoColumn {
-  display: grid;
-  gap: 16px;
-}
-
-.threeColumn {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.twoColumn {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .distributionRow {
   justify-content: center;
   gap: 22px;
   padding: 14px 0;
-}
-
-.donutWrap {
-  flex: 0 0 auto;
 }
 
 .donut {
@@ -476,7 +361,6 @@
 }
 
 .legendDot,
-.chartLegendDot,
 .activityDot {
   width: 9px;
   height: 9px;
@@ -484,8 +368,7 @@
   border-radius: 50%;
 }
 
-.legendDotBlue,
-.chartLegendDotAccounts {
+.legendDotBlue {
   background: #2563eb;
 }
 
@@ -503,10 +386,6 @@
 
 .legendValue {
   font-weight: 650;
-}
-
-.legendPct {
-  color: #98a2b3;
 }
 
 .activityList {
@@ -582,61 +461,6 @@
   border-radius: 50%;
 }
 
-.chartLegendDotQuestions {
-  background: #8b5cf6;
-}
-
-.tableWrap {
-  overflow-x: auto;
-}
-
-.tableWrap table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.tableWrap th,
-.tableWrap td {
-  padding: 11px 10px;
-  border-bottom: 1px solid #eef0f4;
-  font-size: 12px;
-}
-
-.tableWrap th {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.tableAvatar {
-  color: #1d4ed8;
-  background: #dbeafe;
-}
-
-.classNameCell {
-  gap: 7px;
-}
-
-.statusBadge {
-  display: inline-block;
-  padding: 4px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-}
-
-.statusActive {
-  color: #15803d;
-  background: #f0fdf4;
-}
-
-.statusInactive {
-  color: #b42318;
-  background: #fef3f2;
-}
-
-.emptyState,
 .emptyText,
 .loadingText {
   padding: 18px 6px;
@@ -660,10 +484,6 @@
 
   .sidebarCollapsed {
     flex-basis: 64px;
-  }
-
-  .threeColumn {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .statsGrid {
@@ -701,9 +521,7 @@
   }
 
   .statsGrid,
-  .threeColumn,
-  .twoColumn,
-  .dashboardGrid {
+.dashboardGrid {
     grid-template-columns: 1fr;
   }
 
@@ -717,9 +535,5 @@
     .statsGrid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-  }
-
-  .welcomeDateTime {
-    align-items: flex-start;
   }
 }

@@ -145,7 +145,6 @@
 }
 
 .secondaryButton,
-.addButton,
 .pageButton,
 .detailButton {
   font-family: inherit;
@@ -164,20 +163,6 @@
   color: #1f2937;
   font-size: 14px;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.addButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border: none;
-  border-radius: 12px;
-  background: #2563eb;
-  color: #fff;
-  box-shadow: 0 6px 15px rgba(37, 99, 235, 0.22);
   cursor: pointer;
 }
 
@@ -243,13 +228,20 @@
   overflow-wrap: anywhere;
 }
 
-.table th:nth-child(1), .table td:nth-child(1) { width: 13%; }
-.table th:nth-child(2), .table td:nth-child(2) { width: 17%; }
-.table th:nth-child(3), .table td:nth-child(3) { width: 17%; }
-.table th:nth-child(4), .table td:nth-child(4) { width: 14%; }
-.table th:nth-child(5), .table td:nth-child(5) { width: 12%; }
-.table th:nth-child(6), .table td:nth-child(6) { width: 14%; }
-.table th:nth-child(7), .table td:nth-child(7) { width: 13%; }
+.table th:nth-child(1),
+.table td:nth-child(1) { width: 13%; }
+.table th:nth-child(2),
+.table td:nth-child(2) { width: 17%; }
+.table th:nth-child(3),
+.table td:nth-child(3) { width: 17%; }
+.table th:nth-child(4),
+.table td:nth-child(4) { width: 14%; }
+.table th:nth-child(5),
+.table td:nth-child(5) { width: 12%; }
+.table th:nth-child(6),
+.table td:nth-child(6) { width: 14%; }
+.table th:nth-child(7),
+.table td:nth-child(7) { width: 13%; }
 
 .table th {
   font-size: 12px;
@@ -338,12 +330,6 @@
 .pageButton:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.pageButtonActive {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
 }
 
 .modalOverlay {

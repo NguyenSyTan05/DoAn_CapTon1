@@ -7,7 +7,6 @@ import {
   Home,
   BookOpen,
   MessageSquare,
-  FileText,
   Settings,
   Radio,
   ArrowLeft,

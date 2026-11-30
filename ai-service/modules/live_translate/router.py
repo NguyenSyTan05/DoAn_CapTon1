@@ -37,12 +37,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from core import auth as auth_core
 from core.ai import ai_service
-from core.auth import ANY_MEMBER, require_room_access, verify_ws_access
-from core.session_scope import normalize_session, session_param
+from core.auth import ANY_MEMBER, verify_ws_access
+from core.session_scope import normalize_session
 from modules.live_translate.audio_utils import (
     TARGET_SAMPLE_RATE,
     decode_pcm16,
@@ -199,32 +199,6 @@ async def _process_utterance(
     task = asyncio.create_task(translate())
     translations.add(task)
     task.add_done_callback(translations.discard)
-
-
-@router.get(
-    "/api/v1/transcripts",
-    dependencies=[Depends(require_room_access(ANY_MEMBER, allow_closed=True))],
-)
-async def get_session_transcripts(
-    session: str = Depends(session_param),
-) -> dict[str, Any]:
-    """Lấy toàn bộ bản ghi lời giảng & bản dịch đã lưu của phiên học."""
-    from pathlib import Path
-    import re
-
-    safe_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", session or "default")[:80] or "default"
-    jsonl_path = Path(__file__).resolve().parents[2] / "transcripts" / f"{safe_name}.jsonl"
-    items: list[dict[str, Any]] = []
-    if jsonl_path.is_file():
-        with open(jsonl_path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    try:
-                        items.append(json.loads(line))
-                    except ValueError:
-                        continue
-    return {"session": session, "count": len(items), "items": items}
 
 
 @router.websocket("/api/v1/ws/live-translate")

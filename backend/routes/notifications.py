@@ -16,7 +16,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_ROLE, STUDENT_ROLES, current_role, role_denied
 from extensions import db
-from user_lookup import current_lecturer_id, current_student_id
+from user_lookup import (
+    current_lecturer_id,
+    current_student_id,
+    lecturer_session_href,
+    student_session_href,
+)
 
 
 notifications_bp = Blueprint("notifications", __name__, url_prefix="/notifications")
@@ -222,17 +227,6 @@ def _notification(kind, key, priority, at, href, sort_value=None, **data):
     }
 
 
-def _lecturer_session_href(session_id, status):
-    if status == "LIVE":
-        return f"/room?session={session_id}"
-    state = "ended" if status in ("ENDED", "CANCELLED") else "upcoming"
-    return f"/giangvien/classroom/{session_id}?status={state}"
-
-
-def _student_session_href(session_id, status):
-    return f"/room?session={session_id}" if status == "LIVE" else f"/sinhvien/classroom/{session_id}"
-
-
 def _schedule_notifications(rows, class_href):
     items = []
     for row in rows:
@@ -266,7 +260,7 @@ def _lecturer_notifications(lecturer_id):
                 f"{row['session_id']}:{_stamp(row['latest'])}",
                 PRIORITY_ACTIVITY,
                 row["latest"],
-                _lecturer_session_href(row["session_id"], row["status"]),
+                lecturer_session_href(row["session_id"], row["status"]),
                 count=int(row["n"]),
                 title=row["title"],
                 className=row["class_name"],
@@ -279,7 +273,7 @@ def _lecturer_notifications(lecturer_id):
                 f"{row['session_id']}:{_stamp(row['latest'])}",
                 PRIORITY_ACTIVITY,
                 row["latest"],
-                _lecturer_session_href(row["session_id"], row["status"]),
+                lecturer_session_href(row["session_id"], row["status"]),
                 count=int(row["n"]),
                 title=row["title"],
                 className=row["class_name"],
@@ -358,7 +352,7 @@ def _student_notifications(student_id):
                 row["recipient_id"],
                 PRIORITY_ACTIVITY,
                 row["happened_at"],
-                _student_session_href(row["session_id"], row["status"]),
+                student_session_href(row["session_id"], row["status"]),
                 title=row["title"],
                 className=row["class_name"],
             )
@@ -370,7 +364,7 @@ def _student_notifications(student_id):
                 f"{row['session_id']}:{_stamp(row['latest'])}",
                 PRIORITY_ACTIVITY,
                 row["latest"],
-                _student_session_href(row["session_id"], row["status"]),
+                student_session_href(row["session_id"], row["status"]),
                 count=int(row["n"]),
                 title=row["title"],
                 className=row["class_name"],

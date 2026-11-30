@@ -6,19 +6,13 @@ Dịch vụ AI thời gian thực cho nền tảng lớp học song ngữ EMI Cl
 - **RAG Chatbot Học liệu (`/api/v1/chatbot/*`)**: Trích xuất Slide PDF + phụ đề, đồng bộ & tìm kiếm qua Qdrant Vector DB kèm bộ nhớ đệm LRU, 6 lớp bảo vệ (Prompt Injection, PII Masker, Governor, DynamicBatcher).
 - **Slide Sync & Engagement (`/api/v1/slides/*`, `WS /api/v1/ws/slides`)**: Chia sẻ PDF và đồng bộ trang slide theo thời gian thực.
 
-## Khởi chạy & Kiểm thử
+## Khởi chạy
 
 ```bash
 cd ai-service
 pip install -r requirements.txt
 cp .env.example .env
 python -m uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-Chạy kiểm thử đơn vị và kiểm tra drift:
-```bash
-cd ai-service && pytest tests/ -v
-python ai-service/scripts/drift_meter.py
 ```
 
 ## Cấu hình môi trường (`ai-service/.env`)

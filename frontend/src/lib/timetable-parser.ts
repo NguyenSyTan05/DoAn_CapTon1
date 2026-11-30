@@ -37,7 +37,7 @@ export type ClassDraft = {
 
 export const COURSE_TYPES = ["LEC", "PRJ", "LAB", "SEM", "TUT", "OTHER"] as const;
 
-export const WEEKDAY_CODES: Record<string, string> = {
+const WEEKDAY_CODES: Record<string, string> = {
   T2: "MO", T3: "TU", T4: "WE", T5: "TH", T6: "FR", T7: "SA", CN: "SU",
 };
 export const WEEKDAY_LABELS: Record<string, string> = {
@@ -73,7 +73,7 @@ const toTime = (hour: string, minute: string) => `${pad(hour)}:${minute}`;
 const isOnline = (text: string) => /online|trực tuyến|zoom|teams|meet/i.test(text);
 
 /** "T3: 09:15–11:15" -> các buổi trong tuần (chưa có phòng/địa điểm). */
-export function parseSlotTimes(text: string) {
+function parseSlotTimes(text: string) {
   const pattern =
     /(?<![A-Za-z])(T[2-7]|CN)\s*[:：]\s*(\d{1,2})\s*[:.hH]\s*(\d{2})\s*[-~]\s*(\d{1,2})\s*[:.hH]\s*(\d{2})/gi;
   return [...clean(text).matchAll(pattern)].map((m) => ({
@@ -84,7 +84,7 @@ export function parseSlotTimes(text: string) {
 }
 
 /** "Tuần hủy: T5: Hủy 9, 10, 11" -> { TH: "9, 10, 11" }. */
-export function parseCancelledWeeks(text: string) {
+function parseCancelledWeeks(text: string) {
   const result: Record<string, string> = {};
   const pattern = /\b(T[2-7]|CN)\s*[:：]\s*Hủy\s*([\d\s,;.]+)/gi;
   for (const m of clean(text).matchAll(pattern)) {
@@ -94,7 +94,7 @@ export function parseCancelledWeeks(text: string) {
   return result;
 }
 
-export function parseWeekRange(text: string): { from: string; to: string } | null {
+function parseWeekRange(text: string): { from: string; to: string } | null {
   const range = clean(text).match(/(?<![:\d])(\d{1,2})\s*-\s*(\d{1,2})(?![\d:])/);
   if (range) return { from: range[1], to: range[2] };
   const single = clean(text).match(/^\D*(\d{1,2})\D*$/);
@@ -102,7 +102,7 @@ export function parseWeekRange(text: string): { from: string; to: string } | nul
 }
 
 /** "04/10/2026: 07:00-10:15, P.216, Hòa Khánh Nam - Tòa Nhà G" (nhiều dòng) -> lịch bổ sung. */
-export function parseExtraSessions(text: string): ExtraDraft[] {
+function parseExtraSessions(text: string): ExtraDraft[] {
   const source = clean(text);
   const header = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s*[:：]?\s*(\d{1,2})\s*[:.hH]\s*(\d{2})\s*-\s*(\d{1,2})\s*[:.hH]\s*(\d{2})/g;
   const matches = [...source.matchAll(header)];
@@ -150,7 +150,7 @@ export type RawClassCells = {
 };
 
 /** Dựng một lớp từ các ô của một dòng trong bảng (Excel/CSV). */
-export function draftFromCells(cells: RawClassCells): ClassDraft {
+function draftFromCells(cells: RawClassCells): ClassDraft {
   const draft = blankDraft();
   draft.courseCode = clean(cells.courseCode ?? "");
   draft.name = clean(cells.name ?? "");

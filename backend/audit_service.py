@@ -131,7 +131,7 @@ def _event_labels(endpoint: str | None, method: str) -> tuple[str, str]:
     if endpoint in labels:
         action = labels[endpoint]
     else:
-        action = f"{method} {endpoint or request.path}"
+        action = f"{method} {endpoint or request.path}"[:100]
 
     path = request.path
     if "/accounts/" in path:
@@ -142,7 +142,7 @@ def _event_labels(endpoint: str | None, method: str) -> tuple[str, str]:
         entity_type = "audit_log"
     elif path in ("/auth/login", "/auth/logout"):
         entity_type = "account"
-    elif "verification" in path or "email/check" in path:
+    elif "verification" in path:
         entity_type = "email_verification"
     elif path == "/auth/register":
         entity_type = "account"

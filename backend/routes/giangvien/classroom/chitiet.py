@@ -1,15 +1,15 @@
-from io import BytesIO
 import mimetypes
 from pathlib import PurePath
 from uuid import UUID
 
-from flask import Blueprint, current_app, jsonify, request, send_file
-from flask_jwt_extended import get_jwt_identity, jwt_required
+from flask import Blueprint, current_app, jsonify, request
+from flask_jwt_extended import jwt_required
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_denied, role_required
 from extensions import db
+from user_lookup import current_lecturer_id
 
 ALLOWED_LECTURE_EXTENSIONS = {
     ".pdf",
@@ -66,24 +66,6 @@ SESSION_DETAILS_SQL = text(
       AND c.status = 'ACTIVE'
     """
 )
-
-
-def _lecturer_id():
-    email = get_jwt_identity()
-    if not isinstance(email, str):
-        return None
-
-    return db.session.execute(
-        text(
-            """
-            SELECT lecturer_id::text
-            FROM lecturers
-            WHERE lower(email) = lower(:email)
-              AND is_active = TRUE
-            """
-        ),
-        {"email": email},
-    ).scalar_one_or_none()
 
 
 def _validated_session_id(session_id):
@@ -198,7 +180,7 @@ def _serialize_lecture_material(row):
 @lecturer_session_detail_bp.route("/<session_id>", methods=["GET"])
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def get_lecturer_session(session_id):
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 
@@ -220,7 +202,7 @@ def get_lecturer_session(session_id):
 @lecturer_session_detail_bp.route("/<session_id>/materials", methods=["GET"])
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def get_lecturer_session_materials(session_id):
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 
@@ -249,7 +231,7 @@ def get_lecturer_session_materials(session_id):
 )
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def upload_lecturer_session_material(session_id):
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 
@@ -317,57 +299,8 @@ def upload_lecturer_session_material(session_id):
         return jsonify({"message": "Không thể tải bài giảng lên."}), 500
 
 
-@lecturer_session_detail_bp.route(
-    "/<file_id>/materials/preview", methods=["GET"]
-)
-@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
-def preview_lecturer_session_material(file_id):
-    lecturer_id = _lecturer_id()
-    if not lecturer_id:
-        return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
-
-    normalized_file_id = _validated_session_id(file_id)
-    if not normalized_file_id:
-        return jsonify({"message": "Mã file không hợp lệ."}), 400
-
-    try:
-        file_row = db.session.execute(
-            text(
-                """
-                SELECT
-                    lf.file_data,
-                    COALESCE(lf.mime_type, 'application/pdf') AS mime_type,
-                    COALESCE(lf.original_file_name, lf.file_name) AS file_name
-                FROM lecture_files lf
-                JOIN sessions s ON s.session_id = lf.session_id
-                JOIN classes c ON c.class_id = s.class_id
-                WHERE lf.file_id = CAST(:file_id AS uuid)
-                  AND c.lecturer_id = CAST(:lecturer_id AS uuid)
-                  AND c.status = 'ACTIVE'
-                  AND lf.storage_type = 'BYTEA'
-                  AND lower(COALESCE(lf.file_extension, '')) = 'pdf'
-                """
-            ),
-            {"file_id": normalized_file_id, "lecturer_id": lecturer_id},
-        ).mappings().first()
-        if not file_row:
-            return jsonify({"message": "Không tìm thấy file PDF của phiên học."}), 404
-        response = send_file(
-            BytesIO(bytes(file_row["file_data"])),
-            mimetype=file_row["mime_type"],
-            as_attachment=False,
-            download_name=PurePath(file_row["file_name"]).name,
-        )
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
-    except SQLAlchemyError:
-        db.session.rollback()
-        current_app.logger.exception("Failed to preview session lecture PDF")
-        return jsonify({"message": "Không thể mở trang đầu bài giảng."}), 500
-
-
 def _change_session_status(session_id, target_status, delivery_mode=None):
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 

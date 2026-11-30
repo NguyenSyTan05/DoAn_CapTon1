@@ -1,28 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
+import { useAppLanguage } from "@/lib/language";
 import Footer from "./footer";
 import "./site-shell.css";
-
-type Language = "vi" | "en";
-
-function subscribeToLanguage(onStoreChange: () => void) {
-  window.addEventListener("storage", onStoreChange);
-  window.addEventListener("classbridge-language-change", onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStoreChange);
-    window.removeEventListener("classbridge-language-change", onStoreChange);
-  };
-}
-
-function getLanguageSnapshot(): Language {
-  return localStorage.getItem("app_lang") === "en" ? "en" : "vi";
-}
-
-function getServerLanguageSnapshot(): Language {
-  return "vi";
-}
 
 const PUBLIC_FOOTER_ROUTES = new Set(["/", "/login", "/register", "/forgot-password"]);
 
@@ -34,11 +16,7 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/sinhvien/classroom") ||
     pathname.startsWith("/dashboard/teacher");
   const showFooter = PUBLIC_FOOTER_ROUTES.has(pathname);
-  const language = useSyncExternalStore(
-    subscribeToLanguage,
-    getLanguageSnapshot,
-    getServerLanguageSnapshot,
-  );
+  const language = useAppLanguage();
 
   useEffect(() => {
     document.documentElement.lang = language;

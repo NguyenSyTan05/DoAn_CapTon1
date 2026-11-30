@@ -70,7 +70,7 @@ flowchart TB
 | **7** | **Câu hỏi nhanh / Quiz 6 dạng 2 chiều + Giọng nói** | Giảng viên soạn hoặc **đọc câu hỏi bằng giọng nói** (*Web Speech API*) với 6 dạng (`POLL`, `MULTIPLE_CHOICE` có ảnh, `TRUE_FALSE`, `SHORT_ANSWER`, `ORDERING`, `MATCHING`); sinh viên làm bài ngay trên điện thoại (ẩn đáp án trước khi nộp) và được chấm điểm tự động. |
 | **8** | **Tóm tắt Bài giảng AI, Heatmap & Sổ tay** | Kết hợp **lời giảng phụ đề + văn bản trích xuất từ PDF Slide + câu hỏi Q&A** để sinh 6 mục tóm tắt chuẩn học thuật, **Bản đồ nhiệt mức độ thắc mắc theo từng trang Slide (Heatmap)**, chỉnh sửa lưu phiên bản (`v1, v2...`), sổ tay ghi chú riêng của sinh viên, đánh giá 1–5 sao và **In / Xuất PDF**. |
 | **9** | **Chatbot Hỏi đáp Học liệu (RAG + Escalation)** | Chia nhỏ nội dung Slide & phụ đề (overlap 15%), đối chiếu vector ngữ nghĩa với Qdrant / MiniLM, trả lời kèm trích dẫn `[Slide #X]`; nếu câu hỏi ngoài phạm vi tài liệu trả `NO_SOURCE_FOUND` (không bịa đặt) và cho phép bấm **1 chạm chuyển thẳng lên giảng viên**. |
-| **10** | **Phòng thủ AI 6 lớp, Chịu tải & CI/CD** | Hàng đợi gom lô `DynamicBatcher` trả chuẩn `429 Retry-After` & `504` theo `budget_ms`, chống gửi đúp `Idempotency-Key`, chặn 12 mẫu tấn công *Prompt Injection*, công tắc ngắt khẩn cấp **Kill Switch** (`ExecutionGovernor`), `/api/v1/metrics`, `.github/workflows/ci.yml`, `.gitleaks.toml` và `drift_meter.py`. |
+| **10** | **Phòng thủ AI 6 lớp, Chịu tải & CI/CD** | Hàng đợi gom lô `DynamicBatcher` trả chuẩn `429 Retry-After` & `504` theo `budget_ms`, chống gửi đúp `Idempotency-Key`, chặn 12 mẫu tấn công *Prompt Injection*, công tắc ngắt khẩn cấp **Kill Switch** (`ExecutionGovernor`), `/api/v1/metrics`, `.github/workflows/ci.yml` và `.gitleaks.toml`. |
 
 ---
 

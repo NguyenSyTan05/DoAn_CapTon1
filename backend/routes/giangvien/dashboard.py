@@ -1,10 +1,10 @@
 from flask import Blueprint, current_app, jsonify
-from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
 from extensions import db
+from user_lookup import current_lecturer_id
 
 
 giangvien_dashboard_bp = Blueprint(
@@ -203,24 +203,6 @@ FEEDBACK_SQL = text(
 )
 
 
-def _lecturer_id():
-    email = get_jwt_identity()
-    if not isinstance(email, str):
-        return None
-
-    return db.session.execute(
-        text(
-            """
-            SELECT lecturer_id::text
-            FROM lecturers
-            WHERE lower(email) = lower(:email)
-              AND is_active = TRUE
-            """
-        ),
-        {"email": email},
-    ).scalar_one_or_none()
-
-
 def _percentage(part, total):
     return round(part * 100 / total) if total else 0
 
@@ -228,7 +210,7 @@ def _percentage(part, total):
 @giangvien_dashboard_bp.route("", methods=["GET"])
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def get_lecturer_dashboard():
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 

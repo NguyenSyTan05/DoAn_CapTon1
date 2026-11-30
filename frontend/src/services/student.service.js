@@ -60,15 +60,6 @@ const respondQuickQuestion = async (sessionId, questionId, payload) => {
   return res.data;
 };
 
-// Đánh giá & phản hồi sau buổi học
-const submitSessionFeedback = async (sessionId, rating, comment) => {
-  const res = await api.post(
-    `/auth/sessions/${encodeURIComponent(sessionId)}/feedback`,
-    { rating, comment },
-  );
-  return res.data;
-};
-
 const studentService = {
   joinClassByCode,
   getMyClasses,
@@ -79,7 +70,6 @@ const studentService = {
   downloadSessionMaterial,
   getQuickQuestions,
   respondQuickQuestion,
-  submitSessionFeedback,
 };
 
 export default studentService;

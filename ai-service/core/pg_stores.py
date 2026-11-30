@@ -6,7 +6,6 @@ cơ sở dữ liệu PostgreSQL (`db.sql`) cho:
 1. `PostgresQuestionStore`  -> bảng `questions`
 2. `PostgresAnswerStore`    -> bảng `question_groups` + `answers`
 3. `PostgresSlideEventStore`-> bảng `lecture_slides` / cache sự kiện
-4. `PostgresSummarySync`    -> bảng `lesson_summaries`, `lesson_summary_versions`, `domain_keywords`
 
 Chế độ hoạt động điều khiển qua biến môi trường:
 - `AI_STORAGE_BACKEND=memory` (mặc định an toàn khi dev độc lập / chưa nối DB)
@@ -16,11 +15,9 @@ Chế độ hoạt động điều khiển qua biến môi trường:
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import uuid
-from typing import Any
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine

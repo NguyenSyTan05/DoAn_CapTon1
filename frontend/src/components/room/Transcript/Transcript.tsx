@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import styles from './Transcript.module.css';  
 import { Languages, Globe } from 'lucide-react';
 import type { TranScript } from '../../../types';

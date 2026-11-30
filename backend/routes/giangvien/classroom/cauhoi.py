@@ -5,12 +5,12 @@ from pathlib import PurePath
 from uuid import UUID
 
 from flask import Blueprint, current_app, jsonify, request
-from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
 from extensions import db
+from user_lookup import current_lecturer_id
 
 
 lecturer_quick_questions_bp = Blueprint(
@@ -30,24 +30,6 @@ QUESTION_TYPES = {
 ALLOWED_IMAGE_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MAX_IMAGE_SIZE_BYTES = 2 * 1024 * 1024
 MAX_QUESTION_IMAGES_SIZE_BYTES = 8 * 1024 * 1024
-
-
-def _lecturer_id():
-    email = get_jwt_identity()
-    if not isinstance(email, str):
-        return None
-
-    return db.session.execute(
-        text(
-            """
-            SELECT lecturer_id::text
-            FROM lecturers
-            WHERE lower(email) = lower(:email)
-              AND is_active = TRUE
-            """
-        ),
-        {"email": email},
-    ).scalar_one_or_none()
 
 
 def _normalize_session_id(session_id):
@@ -254,7 +236,7 @@ def _serialize_question(row):
 @lecturer_quick_questions_bp.route("/<session_id>/quick-questions", methods=["GET"])
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def list_quick_questions(session_id):
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 
@@ -333,7 +315,7 @@ def list_quick_questions(session_id):
 )
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def create_quick_question(session_id):
-    lecturer_id = _lecturer_id()
+    lecturer_id = current_lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 
@@ -439,158 +421,3 @@ def create_quick_question(session_id):
         db.session.rollback()
         current_app.logger.exception("Failed to create lecturer quick question")
         return jsonify({"message": "Không thể tạo câu hỏi nhanh."}), 500
-
-
-@lecturer_quick_questions_bp.route(
-    "/<session_id>/quick-questions/<question_id>/results", methods=["GET"]
-)
-@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
-def quick_question_results(session_id, question_id):
-    lecturer_id = _lecturer_id()
-    if not lecturer_id:
-        return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
-
-    norm_sid = _normalize_session_id(session_id)
-    norm_qid = _normalize_session_id(question_id)
-    if not norm_sid or not norm_qid:
-        return jsonify({"message": "Mã phiên học hoặc câu hỏi không hợp lệ."}), 400
-
-    try:
-        session = _owned_live_session(norm_sid, lecturer_id)
-        if not session:
-            return jsonify({"message": "Không tìm thấy phiên học."}), 404
-
-        q_row = db.session.execute(
-            text(
-                """
-                SELECT quick_question_id::text AS id, question_text, question_type, closed_at
-                FROM quick_questions
-                WHERE quick_question_id = CAST(:qid AS uuid)
-                  AND session_id = CAST(:sid AS uuid)
-                  AND lecturer_id = CAST(:lid AS uuid)
-                """
-            ),
-            {"qid": norm_qid, "sid": norm_sid, "lid": lecturer_id},
-        ).mappings().first()
-        if not q_row:
-            return jsonify({"message": "Không tìm thấy câu hỏi."}), 404
-
-        option_stats = db.session.execute(
-            text(
-                """
-                SELECT
-                    o.option_id::text AS id,
-                    o.option_text AS text,
-                    o.is_correct AS "isCorrect",
-                    COUNT(r.response_id)::int AS count
-                FROM quick_question_options o
-                LEFT JOIN quick_question_responses r
-                    ON r.selected_option_id = o.option_id
-                WHERE o.quick_question_id = CAST(:qid AS uuid)
-                GROUP BY o.option_id, o.option_text, o.is_correct, o.option_order
-                ORDER BY o.option_order ASC
-                """
-            ),
-            {"qid": norm_qid},
-        ).mappings().all()
-
-        responses = db.session.execute(
-            text(
-                """
-                SELECT
-                    r.response_id::text AS id,
-                    s.full_name AS "studentName",
-                    r.answer_text AS "answerText",
-                    r.is_correct AS "isCorrect",
-                    r.submitted_at AS "submittedAt"
-                FROM quick_question_responses r
-                JOIN student_sessions ss ON ss.student_session_id = r.student_session_id
-                JOIN students s ON s.student_id = ss.student_id
-                WHERE r.quick_question_id = CAST(:qid AS uuid)
-                ORDER BY r.submitted_at DESC
-                LIMIT 200
-                """
-            ),
-            {"qid": norm_qid},
-        ).mappings().all()
-
-        total_responses = len(responses)
-        correct_count = sum(1 for r in responses if r["isCorrect"] is True)
-        return jsonify(
-            {
-                "questionId": q_row["id"],
-                "question": q_row["question_text"],
-                "questionType": q_row["question_type"],
-                "isClosed": q_row["closed_at"] is not None,
-                "closedAt": q_row["closed_at"].isoformat() if q_row["closed_at"] else None,
-                "totalResponses": total_responses,
-                "correctCount": correct_count,
-                "accuracyPercent": round(correct_count * 100.0 / total_responses, 1) if total_responses else 0.0,
-                "options": [dict(o) for o in option_stats],
-                "responses": [
-                    {
-                        "id": r["id"],
-                        "studentName": r["studentName"],
-                        "answerText": r["answerText"],
-                        "isCorrect": r["isCorrect"],
-                        "submittedAt": r["submittedAt"].isoformat() if r["submittedAt"] else None,
-                    }
-                    for r in responses
-                ],
-            }
-        ), 200
-    except SQLAlchemyError:
-        db.session.rollback()
-        current_app.logger.exception("Failed to load quick question results")
-        return jsonify({"message": "Không thể tải kết quả câu hỏi nhanh."}), 500
-
-
-@lecturer_quick_questions_bp.route(
-    "/<session_id>/quick-questions/<question_id>/close", methods=["POST"]
-)
-@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
-def close_quick_question(session_id, question_id):
-    lecturer_id = _lecturer_id()
-    if not lecturer_id:
-        return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
-
-    norm_sid = _normalize_session_id(session_id)
-    norm_qid = _normalize_session_id(question_id)
-    if not norm_sid or not norm_qid:
-        return jsonify({"message": "Mã phiên học hoặc câu hỏi không hợp lệ."}), 400
-
-    try:
-        session = _owned_live_session(norm_sid, lecturer_id)
-        if not session:
-            return jsonify({"message": "Không tìm thấy phiên học."}), 404
-
-        row = db.session.execute(
-            text(
-                """
-                UPDATE quick_questions
-                SET closed_at = COALESCE(closed_at, NOW())
-                WHERE quick_question_id = CAST(:qid AS uuid)
-                  AND session_id = CAST(:sid AS uuid)
-                  AND lecturer_id = CAST(:lid AS uuid)
-                RETURNING quick_question_id::text AS id, closed_at
-                """
-            ),
-            {"qid": norm_qid, "sid": norm_sid, "lid": lecturer_id},
-        ).mappings().first()
-        if not row:
-            db.session.rollback()
-            return jsonify({"message": "Không tìm thấy câu hỏi."}), 404
-
-        db.session.commit()
-        return jsonify(
-            {
-                "success": True,
-                "questionId": row["id"],
-                "closedAt": row["closed_at"].isoformat() if row["closed_at"] else None,
-                "message": "Đã đóng câu hỏi nhanh.",
-            }
-        ), 200
-    except SQLAlchemyError:
-        db.session.rollback()
-        current_app.logger.exception("Failed to close quick question")
-        return jsonify({"message": "Không thể đóng câu hỏi nhanh."}), 500

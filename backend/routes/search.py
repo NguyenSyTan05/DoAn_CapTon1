@@ -13,7 +13,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import ADMIN_ROLE, LECTURER_ROLE, STUDENT_ROLES, current_role, role_denied
 from extensions import db
-from user_lookup import current_lecturer_id, current_student_id
+from user_lookup import (
+    current_lecturer_id,
+    current_student_id,
+    lecturer_session_href,
+    student_session_href,
+)
 
 
 search_bp = Blueprint("search", __name__, url_prefix="/search")
@@ -50,17 +55,6 @@ def _result(kind, ident, title, subtitle, href):
         "subtitle": subtitle or "",
         "href": href,
     }
-
-
-def _lecturer_session_href(session_id, status):
-    if status == "LIVE":
-        return f"/room?session={session_id}"
-    state = "ended" if status in ("ENDED", "CANCELLED") else "upcoming"
-    return f"/giangvien/classroom/{session_id}?status={state}"
-
-
-def _student_session_href(session_id, status):
-    return f"/room?session={session_id}" if status == "LIVE" else f"/sinhvien/classroom/{session_id}"
 
 
 def _rows(sql, params):
@@ -113,7 +107,7 @@ def _search_lecturer(lecturer_id, pattern):
                 row["id"],
                 row["session_title"],
                 row["class_name"],
-                _lecturer_session_href(row["id"], row["status"]),
+                lecturer_session_href(row["id"], row["status"]),
             )
         )
 
@@ -162,7 +156,7 @@ def _search_lecturer(lecturer_id, pattern):
                 row["id"],
                 _snippet(row["original_text"]),
                 row["session_title"],
-                _lecturer_session_href(row["session_id"], row["status"]),
+                lecturer_session_href(row["session_id"], row["status"]),
             )
         )
 
@@ -187,7 +181,7 @@ def _search_lecturer(lecturer_id, pattern):
                 row["id"],
                 _snippet(row["answer_vi"] or row["answer_en"]),
                 row["session_title"],
-                _lecturer_session_href(row["session_id"], row["status"]),
+                lecturer_session_href(row["session_id"], row["status"]),
             )
         )
 
@@ -267,7 +261,7 @@ def _search_student(student_id, pattern):
                 row["id"],
                 row["session_title"],
                 row["class_name"],
-                _student_session_href(row["id"], row["status"]),
+                student_session_href(row["id"], row["status"]),
             )
         )
 
@@ -293,7 +287,7 @@ def _search_student(student_id, pattern):
                 row["id"],
                 _snippet(row["answer_vi"] or row["answer_en"]),
                 row["session_title"],
-                _student_session_href(row["session_id"], row["status"]),
+                student_session_href(row["session_id"], row["status"]),
             )
         )
 
@@ -318,7 +312,7 @@ def _search_student(student_id, pattern):
                 row["id"],
                 row["file_name"],
                 row["class_name"],
-                _student_session_href(row["session_id"], row["status"]) if row["session_id"] else "/sinhvien",
+                student_session_href(row["session_id"], row["status"]) if row["session_id"] else "/sinhvien",
             )
         )
     return results
