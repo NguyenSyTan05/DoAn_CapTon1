@@ -1,6 +1,6 @@
 "use client";
 
-import { aiWsUrl } from "../../../lib/ai";
+import { aiWsProtocols, aiWsUrl } from '../../../lib/ai';
 import { useEffect, useState } from "react";
 import styles from "./QAToast.module.css";
 
@@ -18,53 +18,43 @@ interface ToastItem extends AnswerOutput {
 
 const TOAST_DURATION_MS = 6000;
 
+/**
+ * [CUSTOM] Popup thông báo dùng chung cho MỌI người xem đang mở phòng —
+ * giảng viên (app/page.tsx) lẫn sinh viên (student/page.tsx). Tự kết nối
+ * /api/v1/ws/qa (xem be/service/qa_broadcast.py), độc lập với bất kỳ state
+ * Q&A nào khác trên trang — chỉ hiện popup, không hiện danh sách câu hỏi
+ * hay ô nhập trả lời (những thứ đó đã chuyển hẳn sang Dashboard Giảng viên).
+ *
+ * Chỉ popup cho câu trả lời MỚI phát sinh SAU khi đã kết nối — "snapshot"
+ * ban đầu (các câu đã trả lời từ trước) không kích hoạt popup, tránh dội
+ * một loạt thông báo cũ ngay khi vừa vào phòng.
+ */
 export default function QAToast() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
-    let active = true;
-    let ws: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    const wsUrl = aiWsUrl("/api/v1/ws/qa");
+    const ws = new WebSocket(wsUrl, aiWsProtocols());
+    let hasSnapshot = false;
 
-    const connect = () => {
-      if (!active) return;
-      let hasSnapshot = false;
-      ws = new WebSocket(aiWsUrl("/api/v1/ws/qa"));
-
-      ws.onmessage = (event) => {
-        if (!active) return;
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === "snapshot") {
-            hasSnapshot = true;
-          } else if (msg.type === "upsert" && hasSnapshot) {
-            const toastId = Date.now() + Math.random();
-            setToasts((prev) => [...prev, { ...msg.answer, toastId }]);
-            setTimeout(() => {
-              if (active) {
-                setToasts((prev) => prev.filter((t) => t.toastId !== toastId));
-              }
-            }, TOAST_DURATION_MS);
-          }
-        } catch (err) {
-          console.warn("QAToast parse error:", err);
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "snapshot") {
+          hasSnapshot = true;
+        } else if (msg.type === "upsert" && hasSnapshot) {
+          const toastId = Date.now();
+          setToasts((prev) => [...prev, { ...msg.answer, toastId }]);
+          setTimeout(() => {
+            setToasts((prev) => prev.filter((t) => t.toastId !== toastId));
+          }, TOAST_DURATION_MS);
         }
-      };
-
-      ws.onclose = (ev) => {
-        if (!active || ev.code === 1008) return;
-        reconnectTimer = setTimeout(connect, 3000);
-      };
-    };
-
-    connect();
-    return () => {
-      active = false;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-        ws.close();
+      } catch (err) {
+        console.warn("QAToast parse error:", err);
       }
     };
+
+    return () => ws.close();
   }, []);
 
   if (toasts.length === 0) return null;
@@ -74,9 +64,13 @@ export default function QAToast() {
       {toasts.map((toast) => (
         <div key={toast.toastId} className={styles.toast}>
           <div className={styles.badge}>
-            {toast.total_count} bạn hỏi tương tự · Câu trả lời mới
+            {toast.total_count} asked · New answer
           </div>
-          <div className={styles.question}>{toast.representative_text}</div>
+          <div className={styles.question}>
+            <small style={{ opacity: 0.7 }}>ID: ẩn danh</small>
+            <br />
+            {toast.representative_text}
+          </div>
           <div className={styles.answer}>{toast.answer_text}</div>
         </div>
       ))}

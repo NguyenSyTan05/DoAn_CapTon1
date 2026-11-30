@@ -12,7 +12,10 @@ Nguồn gốc (theo CLAUDE.md):
 - [CUSTOM — điều chỉnh của nhóm]
   * Chọn thiết bị bằng ctranslate2 và KIỂM TRA thật bằng một lần giải mã thử; nếu thiếu
     cuBLAS/cuDNN thì tự lùi về CPU int8 (bản gốc chọn bằng torch.cuda hoặc chỉ bắt lỗi lúc nạp).
-  * Không dùng initial_prompt khi transcribe để tránh Whisper nhại lại prompt lúc im lặng.
+  * initial_prompt (VI_INITIAL_PROMPT) chỉ dùng khi ép language="vi"; hotwords giúp từ chuyên ngành CNTT.
+  * Model mặc định: Whisper large-v3-turbo (bản CT2 cục bộ trained_models/stt/whisper-large-v3-turbo-ct2 hoặc HF).
+    Đặt WHISPER_HF_REPO để chọn repo khác (vd Systran/faster-whisper-small cho máy CPU yếu).
+    Hai model fine-tune model_vi_ct2/model_en_ct2 chỉ dùng khi WHISPER_FORCE_LEGACY_CT2=1.
   * Cho phép ép ngôn ngữ: bỏ bước nhận diện ngôn ngữ, đo thực tế nhanh ~2 lần trên CPU.
 """
 
@@ -62,7 +65,8 @@ EN_HOTWORDS = (
 )
 
 
-# Ngưỡng avg_logprob tối thiểu để giữ một đoạn. -0.78 quá gắt với giọng có accent / phòng ồn nên mặc định -1.0.
+# Ngưỡng avg_logprob tối thiểu để giữ một đoạn. -0.78 quá gắt với giọng có accent / phòng ồn nên mặc định -1.0;
+# chỉnh bằng biến môi trường STT_MIN_LOGPROB sau khi đo trên ghi âm lớp học thật.
 def _min_logprob() -> float:
     try:
         return float(os.getenv("STT_MIN_LOGPROB", "-1.0"))
@@ -456,7 +460,7 @@ class WhisperEngine:
                 )
 
                 en_model_ref = self._ensure_en_model()
-                if abs(p_en - p_vi) < 0.20 and (not kept or avg_lp < -0.78):
+                if abs(p_en - p_vi) < 0.20 and (not kept or avg_lp < -0.78):  # chỉ để quyết định thử ngôn ngữ còn lại
                     alt_lang = "vi" if primary_lang == "en" else "en"
                     alt_model = (en_model_ref if en_model_ref is not None else self.model) if alt_lang == "en" else self.model
                     if alt_model is not None:

@@ -6,7 +6,7 @@ import {
   Bell,
   CalendarClock,
   CircleHelp,
-  ClipboardCheck,
+
   MessageSquare,
   MessageSquareReply,
   Radio,
@@ -31,9 +31,7 @@ const ICONS: Record<NotificationType, LucideIcon> = {
   new_students: UserPlus,
   new_feedback: Star,
   class_soon: CalendarClock,
-  exam_soon: ClipboardCheck,
   class_live: Radio,
-  quick_question: CircleHelp,
   new_answer: MessageSquareReply,
   lecturer_message: MessageSquare,
 };
@@ -84,19 +82,8 @@ function describe(item: AppNotification, language: AppLanguage) {
       return { headline: vi ? `${count} phản hồi mới về buổi học` : `${count} new session feedback`, detail: place };
     case "class_soon":
       return { headline: vi ? "Lớp học sắp diễn ra" : "Class starting soon", detail: place };
-    case "exam_soon": {
-      const exam = item.assessmentType === "EXAM";
-      return {
-        headline: vi
-          ? exam ? "Sắp có kỳ thi" : "Sắp có bài kiểm tra"
-          : exam ? "Upcoming exam" : "Upcoming quiz",
-        detail: place,
-      };
-    }
     case "class_live":
       return { headline: vi ? "Lớp đang diễn ra — vào học ngay" : "Class is live — join now", detail: place };
-    case "quick_question":
-      return { headline: vi ? "Câu hỏi nhanh mới từ giảng viên" : "New quick question from your lecturer", detail: place };
     case "new_answer":
       return { headline: vi ? "Giảng viên đã trả lời câu hỏi của bạn" : "Your lecturer answered a question", detail: place };
     case "lecturer_message":
@@ -170,10 +157,12 @@ export default function NotificationBell() {
     const onVisible = () => {
       if (document.visibilityState === "visible") void load();
     };
+    window.addEventListener("chat-reply", load);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(timer);
+      window.removeEventListener("chat-reply", load);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);

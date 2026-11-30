@@ -1,5 +1,7 @@
-import StudentClassroom from "@/page/sinhvien/Classroom";
+import { redirect } from "next/navigation";
 
-export default function StudentClassroomRoutePage() {
-  return <StudentClassroom />;
+// Sinh viên vào phòng học bằng giao diện máy tính /room (cùng giao diện với giảng viên)
+export default async function Page({ params }: { params: Promise<{ sessionId: string }> }) {
+  const { sessionId } = await params;
+  redirect(`/room?session=${encodeURIComponent(sessionId)}`);
 }

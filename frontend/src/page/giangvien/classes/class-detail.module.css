@@ -1,5 +1,70 @@
 .modal {
   max-width: 760px;
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.rosterActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid #e2e8f0;
+  color: #334155;
+  font-weight: 600;
+}
+
+.classroomActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.classroomActions button {
+  margin: 0;
+}
+
+.rosterDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(760px, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: hidden;
+  color: #0f172a;
+  background: white;
+  border: 0;
+  border-radius: 0.75rem;
+  box-shadow: 0 20px 48px rgb(15 23 42 / 25%);
+}
+
+.rosterDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.rosterDialog::backdrop {
+  background: rgb(15 23 42 / 55%);
+}
+
+.rosterBody {
+  min-height: 0;
+  padding: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.joinedMembers {
+  margin-top: 1rem;
+}
+
+.joinedMembers summary {
+  cursor: pointer;
 }
 
 .body {

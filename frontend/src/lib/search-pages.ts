@@ -9,18 +9,20 @@ export type SearchPage = {
 const LECTURER_PAGES: SearchPage[] = [
   { href: "/giangvien/dashboard", label: { vi: "Tổng quan", en: "Dashboard" }, keywords: "dashboard tong quan thong ke" },
   { href: "/giangvien/classes", label: { vi: "Lớp của tôi", en: "My Classes" }, keywords: "lop hoc class sinh vien student" },
-  { href: "/giangvien/lichhoc", label: { vi: "Lịch học", en: "Schedule" }, keywords: "lich hoc thoi khoa bieu schedule timetable calendar" },
-  { href: "/giangvien/kiemtra", label: { vi: "Kiểm tra", en: "Assessments" }, keywords: "kiem tra thi quiz exam assessment" },
+  { href: "/giangvien/lichhoc", label: { vi: "Lịch dạy của tôi", en: "My teaching schedule" }, keywords: "lich hoc thoi khoa bieu schedule timetable calendar" },
   { href: "/giangvien/classroom", label: { vi: "Phòng học", en: "Classroom" }, keywords: "phong hoc buoi hoc session live" },
-  { href: "/giangvien/qna", label: { vi: "Hỏi đáp ẩn danh", en: "Anonymous Q&A" }, keywords: "hoi dap an danh qna question" },
-  { href: "/giangvien/question", label: { vi: "Câu hỏi", en: "Questions" }, keywords: "cau hoi quick question poll nhom" },
-  { href: "/giangvien/answers", label: { vi: "Câu trả lời", en: "Answers" }, keywords: "cau tra loi answer" },
+  { href: "/giangvien/qna", label: { vi: "Hỏi đáp ẩn danh", en: "Anonymous Q&A" }, keywords: "hoi dap an danh cau hoi cau tra loi qna question answers" },
+  { href: "/giangvien/lesson-summaries", label: { vi: "Trọng tâm bài giảng", en: "Lesson highlights" }, keywords: "tom tat bai giang lesson summary" },
+  { href: "/giangvien/summary", label: { vi: "Tổng kết & Bản đồ nhiệt", en: "Session Summary & Heatmap" }, keywords: "tong ket ban do nhiet heatmap summary" },
   { href: "/giangvien/profile", label: { vi: "Hồ sơ cá nhân", en: "Personal profile" }, keywords: "ho so ca nhan profile tai khoan account" },
   { href: "/giangvien/settings", label: { vi: "Cài đặt", en: "Settings" }, keywords: "cai dat settings" },
   { href: "/chatbot", label: { vi: "Trợ lý ClassBridge", en: "ClassBridge assistant" }, keywords: "chatbot tro ly tro giup help assistant" },
 ];
 
 const STUDENT_PAGES: SearchPage[] = [
+  { href: "/sinhvien/schedule", label: { vi: "Lịch học của tôi", en: "My class schedule" }, keywords: "lich hoc thoi khoa bieu schedule timetable calendar" },
+  { href: "/sinhvien/materials", label: { vi: "Tài liệu & Tóm tắt AI", en: "Materials & AI summaries" }, keywords: "tom tat slide trong tam ai scription summary" },
+  { href: "/sinhvien/keywords", label: { vi: "Từ khóa chuyên ngành", en: "Specialized keywords" }, keywords: "keyword tu vung" },
   { href: "/sinhvien", label: { vi: "Trang chủ sinh viên", en: "Student home" }, keywords: "trang chu home lop hoc class tham gia join ma lop" },
   { href: "/chatbot", label: { vi: "Trợ lý ClassBridge", en: "ClassBridge assistant" }, keywords: "chatbot tro ly tro giup help assistant" },
 ];

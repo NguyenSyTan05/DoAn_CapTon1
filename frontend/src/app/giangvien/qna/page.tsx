@@ -1,10 +1,13 @@
+import { Suspense } from "react";
 import LecturerLayout from "../../../page/giangvien/layoutGV";
-import SessionToolsPage from "../../../page/giangvien/SessionToolsPage";
+import LecturerQuestionWorkspace from "../../../page/giangvien/LecturerQuestionWorkspace";
 
 export default function Page() {
   return (
     <LecturerLayout>
-      <SessionToolsPage tool="qna" />
+      <Suspense fallback={null}>
+        <LecturerQuestionWorkspace />
+      </Suspense>
     </LecturerLayout>
   );
 }

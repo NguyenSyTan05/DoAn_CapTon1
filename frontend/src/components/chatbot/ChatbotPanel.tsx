@@ -5,11 +5,13 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { LuMaximize2, LuSend, LuX } from "react-icons/lu";
 import { useAppLanguage } from "@/lib/language";
+import { getStoredSession } from "@/lib/session";
 import {
   fetchChatbotSuggestions,
   sendChatbotMessage,
   type ChatbotAction,
 } from "@/services/chatbot.service";
+import StudentCourseChat from "./StudentCourseChat";
 import "./chatbot.css";
 
 type ChatMessage = {
@@ -63,7 +65,9 @@ export default function ChatbotPanel({ variant, onClose }: Props) {
   const language = useAppLanguage();
   const t = COPY[language];
   const router = useRouter();
-  const [messages, setMessages] = useState<ChatMessage[]>(loadHistory);
+  const role = getStoredSession()?.user.role;
+  const student = role === "sinh_vien" || role === "student";
+  const [messages, setMessages] = useState<ChatMessage[]>(() => student ? [] : loadHistory());
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,6 +77,7 @@ export default function ChatbotPanel({ variant, onClose }: Props) {
 
   useEffect(() => {
     let active = true;
+    if (student) return;
     fetchChatbotSuggestions(language)
       .then((list) => {
         if (active) setSuggestions(list);
@@ -83,12 +88,13 @@ export default function ChatbotPanel({ variant, onClose }: Props) {
     return () => {
       active = false;
     };
-  }, [language]);
+  }, [language, student]);
 
   useEffect(() => {
+    if (student) return;
     sessionStorage.setItem(HISTORY_KEY, JSON.stringify(messages.slice(-MAX_HISTORY)));
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, busy]);
+  }, [messages, busy, student]);
 
   const ask = async (raw: string) => {
     const text = raw.trim().slice(0, MAX_LENGTH);
@@ -131,7 +137,7 @@ export default function ChatbotPanel({ variant, onClose }: Props) {
         </span>
         <div className="cbot-head-text">
           <strong>{t.title}</strong>
-          <span>{t.subtitle}</span>
+          <span>{student ? (language === "vi" ? "Hỏi đáp theo học liệu của lớp" : "Ask about your course materials") : t.subtitle}</span>
         </div>
         {variant === "popup" && (
           <>
@@ -145,7 +151,7 @@ export default function ChatbotPanel({ variant, onClose }: Props) {
         )}
       </header>
 
-      <div className="cbot-body" aria-live="polite">
+      {student ? <StudentCourseChat/> : <><div className="cbot-body" aria-live="polite">
         <div className="cbot-msg cbot-msg--bot">{t.greeting}</div>
         {messages.map((message) => (
           <div key={message.id} className={`cbot-msg cbot-msg--${message.from}`}>
@@ -187,7 +193,7 @@ export default function ChatbotPanel({ variant, onClose }: Props) {
         <button type="submit" disabled={busy || !draft.trim()} aria-label={t.send} title={t.send}>
           <LuSend size={17} aria-hidden="true" />
         </button>
-      </form>
+      </form></>}
     </section>
   );
 }

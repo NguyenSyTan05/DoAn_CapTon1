@@ -1,11 +1,9 @@
-import json
 import math
-from datetime import date
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import text
 
-from auth_utils import active_admin_required
+from auth_utils import ADMIN_REQUIRED_MESSAGE, ADMIN_ROLE, role_required
 from extensions import db
 
 
@@ -41,22 +39,12 @@ def _role_label(raw_role):
 
 
 @admin_logs_bp.route("/logs", methods=["GET"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def get_admin_logs():
     search = (request.args.get("search", "") or "").strip()
     role = (request.args.get("role", "all") or "all").strip()
     from_date = (request.args.get("fromDate") or "").strip()
     to_date = (request.args.get("toDate") or "").strip()
-    if from_date:
-        try:
-            date.fromisoformat(from_date)
-        except ValueError:
-            return jsonify({"message": "Định dạng ngày bắt đầu không hợp lệ (YYYY-MM-DD)."}), 400
-    if to_date:
-        try:
-            date.fromisoformat(to_date)
-        except ValueError:
-            return jsonify({"message": "Định dạng ngày kết thúc không hợp lệ (YYYY-MM-DD)."}), 400
     today_iso = db.session.execute(text("SELECT CURRENT_DATE::text AS today")).scalar_one()
     min_iso = "2000-01-01"
 
@@ -97,11 +85,13 @@ def get_admin_logs():
                 COALESCE(audit_logs.action, '') || ' ' ||
                 COALESCE(audit_logs.description, '') || ' ' ||
                 COALESCE(audit_logs.actor_role, '') || ' ' ||
+                COALESCE(audit_logs.actor_email, '') || ' ' ||
                 COALESCE(admin_actor.email, '') || ' ' ||
                 COALESCE(lecturer_actor.email, '') || ' ' ||
                 COALESCE(student_actor.email, '') || ' ' ||
                 COALESCE(audit_logs.entity_type, '') || ' ' ||
-                COALESCE(audit_logs.entity_id::text, '')
+                COALESCE(audit_logs.entity_name, '') || ' ' ||
+                COALESCE(audit_logs.session_id::text, '')
             ) LIKE :search
             """
         )
@@ -167,19 +157,13 @@ def get_admin_logs():
             or record.get("role")
             or "system"
         )
-        details_obj: dict = {}
-        raw_details = record.get("details")
-        if raw_details:
-            try:
-                details_obj = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
-            except (ValueError, TypeError):
-                pass
         email_value = (
-            record.get("admin_actor_email")
+            record.get("actor_email")
+            or record.get("user_email")
+            or record.get("email")
+            or record.get("admin_actor_email")
             or record.get("lecturer_actor_email")
             or record.get("student_actor_email")
-            or details_obj.get("actor_email")
-            or details_obj.get("email")
             or str(actor_role)
         )
         user_value = (
@@ -188,16 +172,15 @@ def get_admin_logs():
             or record.get("user_name")
             or email_value
         )
-        entity_type = record.get("entity_type")
         target_value = (
-            (details_obj.get("entity_name") if entity_type == "ui_click" else None)
-            or entity_type
-            or details_obj.get("entity_name")
-            or details_obj.get("class_name")
+            record.get("entity_type")
+            or record.get("target_type")
+            or record.get("entity_name")
+            or record.get("target")
             or "Hệ thống"
         )
         session_value = (
-            details_obj.get("session_id")
+            record.get("session_id")
             or record.get("session")
             or record.get("session_code")
             or "-"
@@ -214,7 +197,7 @@ def get_admin_logs():
                 "action": str(action),
                 "target": str(target_value),
                 "session": str(session_value),
-                "status": _status_label(details_obj.get("status") or record.get("status")),
+                "status": _status_label(record.get("status")),
                 "detail": str(description),
             }
         )

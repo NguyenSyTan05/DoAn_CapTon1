@@ -12,7 +12,7 @@ import {
   usePathname,
   useRouter,
 } from "next/navigation";
-import { useCallback, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, type ComponentProps, type ReactNode } from "react";
 
 type LinkProps = Omit<ComponentProps<typeof NextLink>, "href"> & { to: string };
 
@@ -59,4 +59,13 @@ export function useLocation() {
 
 export function useParams<T extends Record<string, string | undefined> = Record<string, string | undefined>>() {
   return useNextParams() as unknown as T;
+}
+
+export function Navigate({ to, replace }: { to: string; replace?: boolean }) {
+  const router = useRouter();
+  useEffect(() => {
+    if (replace) router.replace(to);
+    else router.push(to);
+  }, [router, to, replace]);
+  return null;
 }

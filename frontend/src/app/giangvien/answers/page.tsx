@@ -1,10 +1,5 @@
-import LecturerLayout from "../../../page/giangvien/layoutGV";
-import SessionToolsPage from "../../../page/giangvien/SessionToolsPage";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return (
-    <LecturerLayout>
-      <SessionToolsPage tool="answers" />
-    </LecturerLayout>
-  );
+  redirect("/giangvien/qna");
 }

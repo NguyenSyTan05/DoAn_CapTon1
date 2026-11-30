@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import AdminAccountsPage from "../../../page/admin/account";
 
-export default function LegacyAdminAccountRedirect() {
-  redirect("/admin/users");
+export default function Page() {
+  return <AdminAccountsPage />;
 }

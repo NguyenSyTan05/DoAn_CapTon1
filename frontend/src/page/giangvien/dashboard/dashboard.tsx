@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import {
   Users,
+  BookOpen,
   MessageSquare,
   Layers,
-  Filter,
   Clock,
   ThumbsUp,
   Activity,
@@ -29,8 +29,6 @@ const COPY = {
     participating: "Đang tham gia lớp",
     totalQuestions: "Số câu hỏi",
     submissions: "Tổng lượt gửi",
-    beforeGrouping: "Trước khi gom nhóm",
-    original: "Gốc (Tiếng Anh + Tiếng Việt)",
     afterGrouping: "Sau khi gom nhóm",
     aiGroups: "Nhóm câu hỏi AI tổng hợp",
     groupStudents: "Số lượng sinh viên có câu hỏi trong mỗi nhóm",
@@ -65,8 +63,6 @@ const COPY = {
     participating: "Currently in class",
     totalQuestions: "Questions",
     submissions: "Total submissions",
-    beforeGrouping: "Before grouping",
-    original: "Original (English + Vietnamese)",
     afterGrouping: "After grouping",
     aiGroups: "AI question groups",
     groupStudents: "Students with questions in each group",
@@ -100,7 +96,6 @@ type DashboardData = {
     totalClasses: number;
     totalStudents: number;
     totalQuestions: number;
-    beforeGrouping: number;
     afterGrouping: number;
     reductionRate: number;
   };
@@ -133,7 +128,6 @@ const EMPTY_DASHBOARD: DashboardData = {
     totalClasses: 0,
     totalStudents: 0,
     totalQuestions: 0,
-    beforeGrouping: 0,
     afterGrouping: 0,
     reductionRate: 0,
   },
@@ -205,6 +199,13 @@ export default function DashboardPage() {
 
       {/* 1. CÁC CHỈ SỐ TỔNG QUAN (STAT CARDS) */}
       <div className={styles.statsGrid}>
+        <Link to="/giangvien/classes" className={styles.statCard}>
+          <div className={styles.statHeader}>
+            <span className={styles.statLabel}>{language === "vi" ? "Tổng số lớp" : "Total classes"}</span>
+            <span className={styles.statIcon} style={{background:"#eff6ff",color:"#2563eb"}}><BookOpen size={20} aria-hidden="true" /></span>
+          </div>
+          <div className={styles.statBody}><span className={styles.statNumber}>{dashboard.overview.totalClasses}</span></div>
+        </Link>
         {/* Card 1: Số sinh viên */}
         <Link to="/giangvien/classes" className={styles.statCard}>
           <div className={styles.statHeader}>
@@ -247,29 +248,8 @@ export default function DashboardPage() {
           </div>
         </Link>
 
-        {/* Card 3: Trước khi gom nhóm */}
+        {/* Card 3: Sau khi gom nhóm */}
         <Link to="/giangvien/qna" className={styles.statCard}>
-          <div className={styles.statHeader}>
-            <span className={styles.statLabel}>{t.beforeGrouping}</span>
-            <div
-              className={styles.statIcon}
-              style={{ background: "#fef3c7", color: "#d97706" }}
-            >
-              <Filter size={20} />
-            </div>
-          </div>
-          <div className={styles.statBody}>
-            <span className={styles.statNumber}>
-              {dashboard.overview.beforeGrouping}
-            </span>
-            <span className={styles.statSubtext}>
-              {t.original}
-            </span>
-          </div>
-        </Link>
-
-        {/* Card 4: Sau khi gom nhóm */}
-        <Link to="/giangvien/question" className={styles.statCard}>
           <div className={styles.statHeader}>
             <span className={styles.statLabel}>{t.afterGrouping}</span>
             <div

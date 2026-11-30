@@ -1,9 +1,9 @@
-"""Chạy Flask bằng Waitress (máy chủ WSGI đa luồng dùng được trên Windows).
+"""Chạy Flask bằng waitress (máy chủ WSGI dùng được trên Windows) cho demo/triển khai.
 
     cd backend; python serve.py
 
-Khác `python app.py`: không bật debug, 8 luồng xử lý đồng thời, ổn định khi chạy sau
-Cloudflare Tunnel + Unified Gateway.
+Khác `python app.py`: không bật debug, nhiều luồng xử lý. Dùng cùng TRUST_PROXY=1 khi đứng sau
+Cloudflare Tunnel (xem deploy/README.md).
 """
 
 import os
@@ -13,7 +13,6 @@ from waitress import serve
 from app import app
 
 if __name__ == "__main__":
-    host = os.getenv("FLASK_HOST", "0.0.0.0" if os.getenv("ALLOW_LAN_ORIGINS") == "1" else "127.0.0.1")
+    host = os.getenv("FLASK_HOST", "127.0.0.1")  # chỉ nghe nội bộ; tunnel kết nối qua localhost
     port = int(os.getenv("FLASK_PORT", "5000"))
-    threads = int(os.getenv("FLASK_THREADS", "8"))
-    serve(app, host=host, port=port, threads=threads)
+    serve(app, host=host, port=port, threads=8)

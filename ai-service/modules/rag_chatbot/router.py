@@ -10,8 +10,11 @@ Endpoints cho Chatbot Hỏi đáp Học liệu (RAG) và chuyển tiếp câu h�
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -29,16 +32,71 @@ from modules.rag_chatbot.schema import (
     ChatbotHistoryResponse,
 )
 from modules.rag_chatbot.service import RAGChatbotService, _content_hash
-from modules.live_translate.rooms import load_session_transcript_items
 
 router = APIRouter()
+
+_TRANSCRIPTS_DIR = Path(__file__).resolve().parents[2] / "data" / "transcripts"
+
+
+def _load_session_transcript_items(session: str, live_rooms: Any = None) -> list[dict]:
+    items: list[dict] = []
+    seen: set[tuple[Any, str]] = set()
+
+    def _add(raw: dict) -> None:
+        orig = str(raw.get("original_text") or "").strip()
+        if not orig:
+            return
+        key = (raw.get("segment_id"), orig)
+        if key in seen:
+            return
+        seen.add(key)
+        src = str(raw.get("source_lang") or "vi").lower()
+        trans = str(raw.get("translated_text") or "").strip()
+        items.append(
+            {
+                "segment_id": raw.get("segment_id"),
+                "source_lang": src,
+                "original_text": orig,
+                "translated_text": trans,
+                "vi": orig if src == "vi" else (trans or orig),
+                "en": orig if src == "en" else (trans or ""),
+                "timestamp": str(raw.get("timestamp") or ""),
+            }
+        )
+
+    safe_name = "".join(ch for ch in (session or "") if ch.isalnum() or ch in "-_")
+    if safe_name:
+        jsonl_path = _TRANSCRIPTS_DIR / f"{safe_name}.jsonl"
+        if jsonl_path.is_file():
+            try:
+                with open(jsonl_path, encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        line = line.strip()
+                        if line:
+                            try:
+                                _add(json.loads(line))
+                            except ValueError:
+                                continue
+            except OSError:
+                pass
+
+    if live_rooms is not None:
+        try:
+            room = live_rooms.room(session)
+            for entry in list(room.history):
+                if isinstance(entry, dict):
+                    _add(entry)
+        except Exception:
+            pass
+
+    return items
 
 
 @router.post("/api/v1/chatbot/ask", response_model=ChatbotAskResponse)
 async def ask_lecture_chatbot(
     payload: ChatbotAskRequest,
     request: Request,
-    access: RoomAccess = Depends(require_room_access(ANY_MEMBER, allow_closed=True)),
+    access: RoomAccess = Depends(require_room_access(ANY_MEMBER)),
 ) -> ChatbotAskResponse:
     budget_ms = parse_budget_ms(request)
     idem_key = request.headers.get("idempotency-key")
@@ -67,7 +125,7 @@ async def ask_lecture_chatbot(
     governor.record_pii(pii_count)
 
     live_rooms = getattr(request.app.state, "live_rooms", None)
-    transcripts = load_session_transcript_items(access.session, live_rooms=live_rooms)
+    transcripts = _load_session_transcript_items(access.session, live_rooms=live_rooms)
     slide_decks = getattr(request.app.state, "slide_decks", None)
     slide_texts: dict[int, str] = (
         dict(slide_decks.get(access.session).slide_texts) if slide_decks is not None else {}
@@ -138,14 +196,20 @@ async def escalate_question_to_lecturer(
 
     esc_id = str(uuid.uuid4())
     q_id = f"esc_{esc_id[:8]}"
+    timestamp = datetime.now(timezone.utc).isoformat()
     q_store: QuestionStore = request.app.state.question_stores.get(access.session)
     q_store.add(
         QuestionRecord(
             id=q_id,
             text=f"[Cần GV giải đáp] {clean_q}",
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=timestamp,
         )
     )
+    flask_sync = getattr(request.app.state, "flask_sync", None)
+    if flask_sync is not None:
+        flask_sync.save_question(
+            access.session, q_id, f"[Cần GV giải đáp] {clean_q}", timestamp, access.user.sub, access.access
+        )
     return ChatbotEscalateResponse(
         escalation_id=esc_id,
         forwarded_question_id=q_id,
@@ -156,7 +220,7 @@ async def escalate_question_to_lecturer(
 @router.get("/api/v1/chatbot/history", response_model=ChatbotHistoryResponse)
 async def get_chatbot_history(
     request: Request,
-    access: RoomAccess = Depends(require_room_access(ANY_MEMBER, allow_closed=True)),
+    access: RoomAccess = Depends(require_room_access(ANY_MEMBER)),
 ) -> ChatbotHistoryResponse:
     rag_service: RAGChatbotService = request.app.state.rag_service
     return ChatbotHistoryResponse(items=rag_service.list_history(access.session, access.user.sub))

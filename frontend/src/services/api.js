@@ -1,10 +1,6 @@
 import axios from "axios";
 import { resolveServiceOrigin } from "@/lib/ai";
 
-/**
- * Tự động ánh xạ địa chỉ Flask sang IP mạng LAN khi sinh viên mở web từ điện thoại
- * (ví dụ quét mã QR vào http://192.168.1.x:4000) kể cả khi .env.local để 127.0.0.1:5000.
- */
 function resolveApiBaseUrl() {
   if (typeof window !== "undefined") {
     try {
@@ -15,7 +11,11 @@ function resolveApiBaseUrl() {
       /* ignore storage error */
     }
   }
-  return resolveServiceOrigin(process.env.NEXT_PUBLIC_API_BASE_URL, 5000, "http://127.0.0.1:5000");
+  return resolveServiceOrigin(
+    process.env.NEXT_PUBLIC_API_BASE_URL,
+    5000,
+    "http://127.0.0.1:5000",
+  );
 }
 
 const api = axios.create({
@@ -29,6 +29,9 @@ api.interceptors.request.use(
       config.baseURL = resolveApiBaseUrl();
       const token = localStorage.getItem("token");
       if (token) config.headers.Authorization = `Bearer ${token}`;
+      if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+        delete config.headers["Content-Type"];
+      }
     }
     return config;
   },
@@ -41,8 +44,14 @@ api.interceptors.response.use(
   (error) => {
     const status = error?.response?.status;
     const reqUrl = String(error?.config?.url || "");
-    const isAuthAttempt = reqUrl.includes("/auth/login") || reqUrl.includes("/auth/register");
-    if (typeof window !== "undefined" && status === 401 && !isAuthAttempt && !redirectingExpired) {
+    const isAuthAttempt =
+      reqUrl.includes("/auth/login") || reqUrl.includes("/auth/register");
+    if (
+      typeof window !== "undefined" &&
+      status === 401 &&
+      !isAuthAttempt &&
+      !redirectingExpired
+    ) {
       const hasToken = Boolean(window.localStorage.getItem("token"));
       if (hasToken) {
         redirectingExpired = true;

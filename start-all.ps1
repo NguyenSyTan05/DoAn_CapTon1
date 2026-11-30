@@ -1,4 +1,4 @@
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = "SilentlyContinue"
 
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -152,7 +152,9 @@ if ($flaskPids.Count -gt 0) {
 Write-Host "[1/3] Starting Flask Backend (Port 5000)..." -ForegroundColor Yellow
 $flaskOut = Join-Path $BackendDir "flask-runtime.out.log"
 $flaskErr = Join-Path $BackendDir "flask-runtime.err.log"
-Start-Process -FilePath $BackendPythonExe -ArgumentList "app.py" -WorkingDirectory $BackendDir -WindowStyle Hidden -RedirectStandardOutput $flaskOut -RedirectStandardError $flaskErr
+& $BackendPythonExe -c "import waitress" 2>$null
+$flaskEntry = if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $BackendDir "serve.py"))) { "serve.py" } else { "app.py" }
+Start-Process -FilePath $BackendPythonExe -ArgumentList $flaskEntry -WorkingDirectory $BackendDir -WindowStyle Hidden -RedirectStandardOutput $flaskOut -RedirectStandardError $flaskErr
 Write-Host "      -> Started Flask Backend at http://127.0.0.1:5000" -ForegroundColor Green
 
 # 2. Always restart FastAPI AI Service (:8000) with the GPU-enabled Python environment

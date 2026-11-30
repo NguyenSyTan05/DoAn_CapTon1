@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import TuongTacAdminPage from "../../../page/admin/tuongtac";
 
-export default function LegacyAdminTuongTacRedirect() {
-  redirect("/admin/engagement");
+export default function Page() {
+  return <TuongTacAdminPage />;
 }

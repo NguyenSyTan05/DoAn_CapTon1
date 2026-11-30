@@ -1,10 +1,10 @@
 from flask import Blueprint, current_app, jsonify
+from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
 from extensions import db
-from user_lookup import current_lecturer_id
 
 
 giangvien_dashboard_bp = Blueprint(
@@ -138,13 +138,6 @@ ENGAGEMENT_SQL = text(
         FROM questions q
         JOIN lecturer_sessions ls ON ls.session_id = q.session_id
     ),
-    poll_participants AS (
-        SELECT DISTINCT qqr.student_session_id
-        FROM quick_question_responses qqr
-        JOIN quick_questions qq
-            ON qq.quick_question_id = qqr.quick_question_id
-        JOIN lecturer_sessions ls ON ls.session_id = qq.session_id
-    ),
     answer_readers AS (
         SELECT DISTINCT ar.student_session_id
         FROM answer_recipients ar
@@ -156,15 +149,12 @@ ENGAGEMENT_SQL = text(
     engaged AS (
         SELECT student_session_id FROM question_participants
         UNION
-        SELECT student_session_id FROM poll_participants
-        UNION
         SELECT student_session_id FROM answer_readers
     )
     SELECT
         (SELECT COUNT(*) FROM attendees) AS total_attendees,
         (SELECT COUNT(*) FROM engaged) AS engaged_attendees,
         (SELECT COUNT(*) FROM question_participants) AS question_participants,
-        (SELECT COUNT(*) FROM poll_participants) AS poll_participants,
         (SELECT COUNT(*) FROM answer_readers) AS answer_readers
     """
 )
@@ -203,6 +193,24 @@ FEEDBACK_SQL = text(
 )
 
 
+def _lecturer_id():
+    email = get_jwt_identity()
+    if not isinstance(email, str):
+        return None
+
+    return db.session.execute(
+        text(
+            """
+            SELECT lecturer_id::text
+            FROM lecturers
+            WHERE lower(email) = lower(:email)
+              AND is_active = TRUE
+            """
+        ),
+        {"email": email},
+    ).scalar_one_or_none()
+
+
 def _percentage(part, total):
     return round(part * 100 / total) if total else 0
 
@@ -210,7 +218,7 @@ def _percentage(part, total):
 @giangvien_dashboard_bp.route("", methods=["GET"])
 @role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
 def get_lecturer_dashboard():
-    lecturer_id = current_lecturer_id()
+    lecturer_id = _lecturer_id()
     if not lecturer_id:
         return jsonify({"message": "Không tìm thấy tài khoản giảng viên."}), 403
 
@@ -261,13 +269,6 @@ def get_lecturer_dashboard():
                 int(engagement["question_participants"] or 0), total_attendees
             ),
             "color": "#2563eb",
-        },
-        {
-            "category": "Trả lời câu hỏi nhanh",
-            "percentage": _percentage(
-                int(engagement["poll_participants"] or 0), total_attendees
-            ),
-            "color": "#16a34a",
         },
         {
             "category": "Đọc câu trả lời",

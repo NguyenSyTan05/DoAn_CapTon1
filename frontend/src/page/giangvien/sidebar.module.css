@@ -177,7 +177,8 @@
   padding: 0;
 }
 
-.sidebarCollapsed .navLabel {
+.sidebarCollapsed .navLabel,
+.sidebarCollapsed .navGroupLabel {
   display: none;
 }
 

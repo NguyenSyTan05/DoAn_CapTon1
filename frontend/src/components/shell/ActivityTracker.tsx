@@ -6,19 +6,20 @@ import api from "../../services/api";
 export default function ActivityTracker() {
   useEffect(() => {
     function recordClick(event: MouseEvent) {
-      if (!window.localStorage.getItem("token")) return;
       const clicked = event.target instanceof Element ? event.target : null;
       if (!clicked) return;
-      const element = clicked.closest(
-        "button, a, [role='button'], [role='link']",
-      );
-      if (!element) return;
+      const element =
+        clicked.closest(
+          "button, a, input, select, textarea, label, summary, [role='button'], [role='link']",
+        ) || clicked;
+      const isFormField = element.matches("input, select, textarea");
       const label =
         element.getAttribute("aria-label") ||
         element.getAttribute("data-audit-label") ||
         element.getAttribute("title") ||
-        (element as HTMLElement).innerText ||
-        element.textContent ||
+        (isFormField
+          ? element.getAttribute("placeholder") || element.getAttribute("name")
+          : (element as HTMLElement).innerText || element.textContent) ||
         "";
 
       void api

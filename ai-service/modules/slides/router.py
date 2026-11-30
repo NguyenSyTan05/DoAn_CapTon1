@@ -12,14 +12,13 @@ cụm qa (qua app.state) để đối chiếu timestamp câu hỏi với timesta
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
 
 from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 
-from core.auth import ANY_MEMBER, LECTURER_ONLY, require_room_access, verify_ws_access
+from core.auth import ANY_MEMBER, LECTURER_ONLY, require_room_access
 from core.session_scope import normalize_session, session_param
 from modules.qa.qa_broadcast import QAConnectionManager
 from modules.slides.deck_store import MAX_PDF_BYTES, SlideDeck
@@ -104,7 +103,7 @@ async def upload_slide_file(request: Request, session: str = Depends(session_par
 
     filename = unquote(request.headers.get("x-filename", "slides.pdf"))[:200] or "slides.pdf"
     deck: SlideDeck = request.app.state.slide_decks.get(session)
-    await asyncio.to_thread(deck.set_file, content, filename)
+    deck.set_file(content, filename)
 
     manager: QAConnectionManager = request.app.state.slide_manager
     await manager.broadcast(deck.state(), session)
@@ -139,9 +138,6 @@ async def slides_websocket(websocket: WebSocket, session: str | None = Query(Non
     if scope is None:
         await websocket.close(code=1008)
         return
-    if await verify_ws_access(websocket, scope, ANY_MEMBER) is None:
-        await websocket.close(code=1008)
-        return
     manager: QAConnectionManager = websocket.app.state.slide_manager
     deck: SlideDeck = websocket.app.state.slide_decks.get(scope)
 
@@ -151,6 +147,4 @@ async def slides_websocket(websocket: WebSocket, session: str | None = Query(Non
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
-        pass
-    finally:
         manager.disconnect(websocket)

@@ -10,7 +10,6 @@ import {
   MessageSquareText,
   Mic,
   MicOff,
-  Plus,
   Presentation,
   Users,
   X,
@@ -76,8 +75,9 @@ export default function OfflineClassroomPage() {
   const [showBilingual, setShowBilingual] = useState(false);
   const [showExitMenu, setShowExitMenu] = useState(false);
   const [isEndingSession, setIsEndingSession] = useState(false);
-  const [micNotice, setMicNotice] = useState(false);
   const [presentationError, setPresentationError] = useState("");
+
+  const openRecordingRoom = () => navigate(`/room?session=${encodeURIComponent(sessionId || "")}`);
 
   const startPresentation = async () => {
     const slideCanvas = document.querySelector<HTMLElement>(
@@ -377,20 +377,15 @@ export default function OfflineClassroomPage() {
           <button
             type="button"
             className={styles.micSetupButton}
-            onClick={() => setMicNotice(true)}
+            disabled={!sessionId || session?.status !== "live"}
+            onClick={openRecordingRoom}
           >
             <Mic size={17} />
-            {copy("Kết nối mic", "Connect microphone")}
-            <span>{copy("Chưa kết nối", "Not connected")}</span>
+            {copy("Mở phòng thu âm bài giảng", "Open lecture recording room")}
           </button>
-          {micNotice && (
-            <div className={styles.inlineNotice} role="status">
-              {copy("Thu âm và dịch trực tiếp sẽ được bật sau khi tích hợp backend. Hiện tại trang chưa truy cập microphone.", "Recording and live translation will be enabled after backend integration. This page does not currently access your microphone.")}
-            </div>
-          )}
           <div className={styles.privacyNote}>
             <MicOff size={15} />
-            {copy("Mic chưa thu âm. Nội dung lời giảng chưa được gửi hoặc lưu.", "The microphone is not recording. Lecture audio has not been sent or saved.")}
+            {copy("Bật mic trong phòng thu để ghi lại lời giảng cho buổi học này.", "Turn on the microphone in the room to transcribe this lecture.")}
           </div>
           {material && (
             <div className={styles.materialInfo}>
@@ -419,7 +414,8 @@ export default function OfflineClassroomPage() {
           <button
             type="button"
             className={styles.controlButton}
-            onClick={() => setMicNotice(true)}
+            disabled={!sessionId || session?.status !== "live"}
+            onClick={openRecordingRoom}
             aria-label={copy("Microphone", "Microphone")}
           >
             <Mic size={20} />
@@ -452,19 +448,6 @@ export default function OfflineClassroomPage() {
         </div>
         <div className={styles.controlDivider} />
         <div className={styles.controlGroup}>
-          <button
-            type="button"
-            className={styles.quickQuestionButton}
-            onClick={() =>
-              navigate(
-                `/giangvien/classroom/${encodeURIComponent(sessionId || "")}/cauhoi`,
-              )
-            }
-            disabled={session?.status !== "live"}
-          >
-            <Plus size={19} />
-            <span>{copy("Tạo câu hỏi nhanh", "Create quick question")}</span>
-          </button>
           <div className={styles.exitContainer}>
             <button
               type="button"

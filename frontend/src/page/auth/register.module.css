@@ -81,7 +81,7 @@
   border: 1px solid rgba(255, 150, 150, 0.42);
   border-radius: 0.65rem;
   background: rgba(155, 41, 54, 0.24);
-  color: #ffd1d1;
+  color: #ef4444;
   font-size: 0.82rem;
   line-height: 1.45;
 }
@@ -304,7 +304,7 @@
 
 .timerExpired,
 .fieldError {
-  color: #ffc4c4;
+  color: #ef4444;
 }
 
 .fieldError {
@@ -359,7 +359,7 @@
 .reqList {
   margin: 0.4rem 0 0 0.4rem;
   padding: 0;
-  color: #ffd1d1;
+  color: #ef4444;
   font-size: 0.76rem;
   list-style: none;
 }

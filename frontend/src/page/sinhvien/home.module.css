@@ -15,7 +15,7 @@
   flex-direction: column;
   min-height: 100vh;
   background: var(--bg);
-  font-family: ligatures;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
   color: var(--text);
 }
 
@@ -34,6 +34,13 @@
   background: #ffffff;
   border-right: 1px solid var(--border);
   padding: 20px;
+}
+
+.brand {
+  font-size: 18px;
+  font-weight: bold;
+  color: var(--text);
+  margin-bottom: 24px;
 }
 
 .logoArea {
@@ -75,6 +82,16 @@
   gap: 4px;
 }
 
+.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.active:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
 .sidebarDivider {
   margin-top: 12px;
   padding-top: 12px;
@@ -83,6 +100,7 @@
 
 .navItem {
   display: flex;
+  text-decoration: none;
   align-items: center;
   gap: 10px;
   text-align: left;
@@ -139,6 +157,19 @@
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.bellButton {
+  border: 1px solid #263252;
+  background: #111a33;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #d3dcf0;
+  cursor: pointer;
 }
 
 .avatar {
@@ -252,6 +283,12 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.viewAll {
+  font-size: 14px;
+  color: var(--accent);
+  text-decoration: none;
 }
 
 .tabs {
@@ -527,6 +564,49 @@
   font-size: 14px;
 }
 
+.selectFieldChevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* Ô tên của bạn — nhãn nhỏ nổi trên viền, giống Zoom */
+.nameField {
+  position: relative;
+  margin-bottom: 18px;
+  margin-top: 10px;
+}
+
+.nameFieldLabel {
+  position: absolute;
+  top: -9px;
+  left: 10px;
+  background: var(--surface);
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.nameFieldInput {
+  width: 100%;
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+
+.checkboxRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
 .modalActions {
   display: flex;
   justify-content: flex-end;
@@ -581,6 +661,15 @@
   cursor: not-allowed;
 }
 
+.navNotice {
+  margin: -12px 0 20px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+}
+
 .noticeText {
   margin-top: 12px;
   font-size: 13px;
@@ -591,13 +680,16 @@
 .errorText {
   margin-top: 12px;
   font-size: 13px;
-  color: #fca5a5;
+  color: #dc2626;
   text-align: center;
 }
 
 .joinClassBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: none;
-  background: var(--accent);
+  background: var(--accent, #2563eb);
   color: #fff;
   border-radius: 8px;
   padding: 8px 14px;

@@ -1,25 +1,34 @@
 """
 router.py (modules/qa)
 ========================
-Q&A: câu hỏi ẩn danh của sinh viên (tự động che PII + lọc Prompt Injection +
-hỗ trợ Idempotency-Key), câu trả lời của giảng viên (tự động dịch song ngữ
-Anh–Việt `answer_vi` / `answer_en`) và đẩy real-time qua WebSocket `/api/v1/ws/qa`.
+Q&A: câu hỏi sinh viên gửi lên (QuestionStore chung phía server), câu trả
+lời của giảng viên (AnswerStore) và đẩy real-time qua WebSocket
+/api/v1/ws/qa (QAConnectionManager).
+
+Store hiện là in-memory (chưa có database); các class Postgres*Store sau
+này sẽ thay vào ở core/lifespan.py mà không cần sửa các endpoint dưới đây.
+
+Phụ thuộc chéo cụm (có chủ đích): submit_question dùng luật validate của
+aggregator (modules.question_clustering) để nhất quán với /aggregate.
 """
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
-from core.ai import ai_service
-from core.auth import ANY_MEMBER, LECTURER_ONLY, STUDENT_OR_LECTURER, require_room_access, verify_ws_access
-from core.batcher import idempotency_store
-from core.governor import governor
-from core.guardrails import inspect_prompt_injection
-from core.pii_masker import mask_pii
+from core import auth
+from core.auth import (
+    ANY_MEMBER,
+    LECTURER_ONLY,
+    STUDENT_OR_LECTURER,
+    RoomAccess,
+    require_room_access,
+)
+from core.flask_sync import FlaskSync
 from core.session_scope import normalize_session, session_param
+
 from modules.qa.answer_store import AnswerRecord, AnswerStore
 from modules.qa.qa_broadcast import QAConnectionManager
 from modules.qa.question_store import QuestionRecord, QuestionStore
@@ -38,68 +47,70 @@ from modules.question_clustering.semantic_question_aggregator import (
 router = APIRouter()
 
 
-def _translate_bilingual_answer(raw_answer: str) -> tuple[str, str]:
-    text = raw_answer.strip()
-    if not text:
-        return "", ""
-    try:
-        src = ai_service.detect_language(text)
-        if src == "vi":
-            vi_txt = text
-            en_txt = (ai_service.transcript_text(text, "vi", "en") or "").strip()
-        else:
-            en_txt = text
-            vi_txt = (ai_service.transcript_text(text, "en", "vi") or "").strip()
-        return vi_txt or text, en_txt or text
-    except Exception:
-        return text, ""
+async def _hydrate(app, session: str) -> None:
+    """Lần đầu phòng được truy cập sau khi khởi động: nạp câu hỏi/trả lời đã lưu từ Flask (nếu bật lưu bền)."""
+    sync: FlaskSync | None = getattr(app.state, "flask_sync", None)
+    if sync is not None and sync.enabled:
+        await sync.hydrate_qa(session, app.state.question_stores.get(session), app.state.answer_stores.get(session))
 
+
+def _sync(app) -> FlaskSync | None:
+    return getattr(app.state, "flask_sync", None)
+
+
+# =====================================================================
+# Câu hỏi sinh viên
+# =====================================================================
+# submit_question()/list_questions() lưu chung phía server (QuestionStore),
+# để câu hỏi từ MỌI thiết bị đều tới được /aggregate — không còn phụ thuộc
+# localStorage riêng của từng trình duyệt.
 
 @router.post(
     "/api/v1/questions",
     response_model=QuestionInput,
-    dependencies=[Depends(require_room_access(STUDENT_OR_LECTURER))],
 )
 async def submit_question(
-    payload: QuestionInput, request: Request, session: str = Depends(session_param)
+    payload: QuestionInput,
+    request: Request,
+    session: str = Depends(session_param),
+    access: RoomAccess = Depends(require_room_access(STUDENT_OR_LECTURER)),
+    confirm: bool = False,
 ):
-    idem_key = request.headers.get("idempotency-key")
-    cached = idempotency_store.get(f"qa:{session}:{idem_key}" if idem_key else None)
-    if cached is not None:
-        return cached
-
-    injection_reason = inspect_prompt_injection(payload.text)
-    if injection_reason:
-        governor.record_guardrail_block()
-        raise HTTPException(
-            status_code=400,
-            detail={"code": "prompt_injection_blocked", "message": injection_reason},
-        )
-
-    sanitized_text, pii_hits = mask_pii(payload.text)
-    governor.record_pii(pii_hits)
-    sanitized_payload = QuestionInput(
-        id=payload.id,
-        text=sanitized_text,
-        timestamp=payload.timestamp,
-    )
-
+    """Sinh viên/giảng viên gửi MỘT câu hỏi — lưu vào QuestionStore chung.
+    Dùng đúng luật validate của aggregator (text không rỗng, timestamp hợp
+    lệ) để nhất quán với /aggregate. Gửi lại cùng id sẽ ghi đè (idempotent
+    — an toàn nếu client retry do mất mạng)."""
+    aggregator: CustomSemanticQuestionAggregator = request.app.state.aggregator
     try:
-        CustomSemanticQuestionAggregator.parse_and_validate([sanitized_payload.model_dump()])
+        aggregator.parse_and_validate([payload.model_dump()])
     except InvalidQuestionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    await _hydrate(request.app, session)
     store: QuestionStore = request.app.state.question_stores.get(session)
-    store.add(
-        QuestionRecord(
-            id=sanitized_payload.id,
-            text=sanitized_payload.text,
-            timestamp=sanitized_payload.timestamp,
-        )
-    )
-    if idem_key:
-        idempotency_store.set(f"qa:{session}:{idem_key}", sanitized_payload)
-    return sanitized_payload
+    sync = _sync(request.app)
+    if confirm:
+        if access.access != "student":
+            raise HTTPException(status_code=403, detail={"code": "role_forbidden"})
+        if sync is None or not await sync.persist_question(
+            session, payload.id, payload.text, payload.timestamp, access.user.sub
+        ):
+            raise HTTPException(status_code=503, detail="Question persistence is unavailable")
+        store.add(QuestionRecord(id=payload.id, text=payload.text, timestamp=payload.timestamp))
+        return payload
+
+    store.add(QuestionRecord(id=payload.id, text=payload.text, timestamp=payload.timestamp))
+
+    # Lưu bền (nền, không chặn): chuyển tiếp danh tính từ token đã xác thực để Flask tìm student_session.
+    # Giảng viên chỉ thấy nội dung — API trả về không lộ người gửi.
+    if sync is not None and sync.enabled:
+        if not sync.save_question(
+            session, payload.id, payload.text, payload.timestamp, access.user.sub, access.access
+        ):
+            store.remove(payload.id)
+            raise HTTPException(status_code=503, detail="Question persistence is unavailable")
+
+    return payload
 
 
 @router.get(
@@ -108,10 +119,25 @@ async def submit_question(
     dependencies=[Depends(require_room_access(ANY_MEMBER))],
 )
 async def list_questions(request: Request, session: str = Depends(session_param)):
+    """Toàn bộ câu hỏi đã lưu — Dashboard/phòng live gọi cái này thay vì
+    đọc localStorage, rồi POST kết quả sang /aggregate."""
+    await _hydrate(request.app, session)
     store: QuestionStore = request.app.state.question_stores.get(session)
     return QuestionListResponse(
         questions=[QuestionInput(**r.__dict__) for r in store.list_all()]
     )
+
+
+@router.get(
+    "/api/v1/questions/authors",
+    dependencies=[Depends(require_room_access(LECTURER_ONLY))],
+)
+async def question_authors(request: Request, session: str = Depends(session_param)):
+    """Tên người đặt từng câu hỏi — CHỈ giảng viên (LECTURER_ONLY). Sinh viên gọi sẽ bị 403 nên vẫn ẩn danh
+    với nhau; tên không nằm trong RAM của ai-service mà lấy từ DB qua Flask mỗi lần."""
+    sync = _sync(request.app)
+    authors = await sync.question_authors(session) if sync is not None else {}
+    return {"authors": authors}
 
 
 @router.delete(
@@ -121,12 +147,26 @@ async def list_questions(request: Request, session: str = Depends(session_param)
 async def remove_question(
     question_id: str, request: Request, session: str = Depends(session_param)
 ):
+    """Dashboard gọi cái này khi xoá 1 topic — nếu không, câu hỏi đó vẫn
+    còn trong QuestionStore và sẽ hồi sinh ở lần GET /api/v1/questions kế
+    tiếp dù đã "xoá" khỏi localStorage cục bộ."""
+    await _hydrate(request.app, session)
     store: QuestionStore = request.app.state.question_stores.get(session)
     removed = store.remove(question_id)
     if not removed:
         raise HTTPException(status_code=404, detail="Question not found")
+    sync = _sync(request.app)
+    if sync is not None:
+        sync.delete_question(session, question_id)
     return {"status": "deleted"}
 
+
+# =====================================================================
+# Câu trả lời của giảng viên
+# =====================================================================
+# In-memory now (AnswerStore interface — see answer_store.py); swap to a
+# PostgreSQL-backed implementation later without touching these endpoints
+# or the frontend.
 
 @router.post(
     "/api/v1/answers",
@@ -136,7 +176,10 @@ async def remove_question(
 async def submit_answer(
     payload: AnswerRequest, request: Request, session: str = Depends(session_param)
 ):
-    ans_vi, ans_en = await asyncio.to_thread(_translate_bilingual_answer, payload.answer_text)
+    """Giảng viên gửi (hoặc sửa) câu trả lời cho một cụm câu hỏi. Gửi lại
+    cùng representative_id sẽ GHI ĐÈ câu trả lời cũ (upsert). Đẩy real-time
+    qua WebSocket /api/v1/ws/qa cho mọi sinh viên đang kết nối."""
+    await _hydrate(request.app, session)
     store: AnswerStore = request.app.state.answer_stores.get(session)
     record = AnswerRecord(
         representative_id=payload.representative_id,
@@ -144,11 +187,16 @@ async def submit_answer(
         total_count=payload.total_count,
         answer_text=payload.answer_text,
         answered_at=datetime.now(timezone.utc).isoformat(),
-        answer_vi=ans_vi,
-        answer_en=ans_en,
     )
     store.upsert(record)
     output = AnswerOutput(**record.__dict__)
+
+    sync = _sync(request.app)
+    if sync is not None:
+        sync.save_answer(
+            session, record.representative_id, record.representative_text, record.total_count,
+            record.answer_text, payload.question_ids,
+        )
 
     qa_manager: QAConnectionManager = request.app.state.qa_manager
     await qa_manager.broadcast({"type": "upsert", "answer": output.model_dump()}, session)
@@ -163,10 +211,16 @@ async def submit_answer(
 async def remove_answer(
     representative_id: str, request: Request, session: str = Depends(session_param)
 ):
+    """Giảng viên xoá câu trả lời — đẩy real-time qua WebSocket để sinh
+    viên đang xem gỡ nó khỏi màn hình ngay lập tức."""
+    await _hydrate(request.app, session)
     store: AnswerStore = request.app.state.answer_stores.get(session)
     removed = store.delete(representative_id)
     if not removed:
         raise HTTPException(status_code=404, detail="Answer not found")
+    sync = _sync(request.app)
+    if sync is not None:
+        sync.delete_answer(session, representative_id)
 
     qa_manager: QAConnectionManager = request.app.state.qa_manager
     await qa_manager.broadcast({"type": "remove", "representative_id": representative_id}, session)
@@ -180,31 +234,56 @@ async def remove_answer(
     dependencies=[Depends(require_room_access(ANY_MEMBER))],
 )
 async def list_answers(request: Request, session: str = Depends(session_param)):
+    """Trạng thái hiện tại — dùng cho Dashboard Giảng viên (fetch sau mỗi
+    hành động) và làm fallback nếu client không dùng được WebSocket."""
+    await _hydrate(request.app, session)
     store: AnswerStore = request.app.state.answer_stores.get(session)
     return AnswerListResponse(answers=[AnswerOutput(**r.__dict__) for r in store.list_all()])
 
 
 @router.websocket("/api/v1/ws/qa")
 async def qa_websocket(websocket: WebSocket, session: str | None = Query(None)) -> None:
+    """Sinh viên kết nối và CHỈ LẮNG NGHE — không gửi gì lên. Ngay khi kết
+    nối, nhận một 'snapshot' của toàn bộ câu trả lời hiện có (để không bỏ
+    lỡ những câu đã được trả lời trước khi họ vào phòng); sau đó nhận các
+    sự kiện 'upsert' / 'remove' theo thời gian thực khi giảng viên thao tác."""
     scope = normalize_session(session)
     if scope is None:
-        await websocket.close(code=1008)
-        return
-    if await verify_ws_access(websocket, scope, ANY_MEMBER) is None:
-        await websocket.close(code=1008)
+        await websocket.close(code=1008)  # session sai định dạng
         return
 
+    protocols = websocket.scope.get("subprotocols", [])
+    credential_protocol = next(
+        (protocol for protocol in protocols if protocol.startswith("classbridge.bearer.")),
+        None,
+    )
+    if auth.settings.enabled:
+        if credential_protocol is None:
+            await websocket.close(code=1008)
+            return
+        try:
+            user = auth.verify_token(credential_protocol.removeprefix("classbridge.bearer."))
+            await auth.get_room_access(user, scope)
+        except HTTPException:
+            await websocket.close(code=1008)
+            return
+
+    await _hydrate(websocket.app, scope)
     manager: QAConnectionManager = websocket.app.state.qa_manager
     store: AnswerStore = websocket.app.state.answer_stores.get(scope)
 
-    await manager.connect(websocket, scope)
+    if "classbridge.qa.v1" in protocols:
+        await websocket.accept(subprotocol="classbridge.qa.v1")
+    else:
+        await websocket.accept()
+    await manager.connect(websocket, scope, accept=False)
     try:
         snapshot = [AnswerOutput(**r.__dict__).model_dump() for r in store.list_all()]
         await websocket.send_json({"type": "snapshot", "answers": snapshot})
 
         while True:
+            # Sinh viên không gửi gì lên — receive_text() chỉ dùng để phát
+            # hiện lúc client ngắt kết nối (giống hệt live_translate()).
             await websocket.receive_text()
     except WebSocketDisconnect:
-        pass
-    finally:
         manager.disconnect(websocket)

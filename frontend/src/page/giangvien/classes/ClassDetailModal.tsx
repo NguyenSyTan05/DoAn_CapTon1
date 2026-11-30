@@ -1,18 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { X } from "lucide-react";
+import { LogIn, UserPlus, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { studentJoinPath } from "@/lib/class-join";
 import { getLecturerClassDetail, uploadClassMaterial, type LecturerClassDetail } from "@/services/class-timetable.service";
 import { useAppLanguage, type AppLanguage } from "@/lib/language";
+import LessonMaterials from "@/components/learning/LessonMaterials";
 import EditClassModal from "./EditClassModal";
+import ClassRosterManager from "./ClassRosterManager";
 import styles from "./class.module.css";
 import detailStyles from "./class-detail.module.css";
 
 const COPY = {
   vi: {
     title: "Chi tiết lớp học",
+    addStudents: "Thêm sinh viên",
+    enterClassroom: "Vào lớp",
+    studentCount: (count: number | undefined) => `Sĩ số: ${count ?? "—"} sinh viên`,
     close: "Đóng",
     loadError: "Không thể tải chi tiết lớp học.",
     retry: "Thử lại",
@@ -80,6 +86,17 @@ const COPY = {
     endSeconds: "Thời điểm kết thúc (giây)",
     originalText: "Nội dung gốc",
     translation: "Bản dịch",
+    summaries: (count: number) => `Tóm tắt buổi học (${count})`,
+    summaryTitle: "Tóm tắt buổi học",
+    noSummaries: "Chưa có tóm tắt.",
+    generatedStatus: "Trạng thái tạo",
+    overview: "Tổng quan",
+    lectureStructure: "Cấu trúc bài giảng",
+    keyConcepts: "Khái niệm chính",
+    vocabulary: "Từ vựng",
+    examples: "Ví dụ",
+    takeaways: "Điểm cần nhớ",
+    clarification: "Nội dung cần làm rõ",
     questionsAndAnswers: (count: number) => `Câu hỏi và trả lời (${count})`,
     noQuestions: "Chưa có câu hỏi.",
     anonymous: "Ẩn danh",
@@ -103,7 +120,7 @@ const COPY = {
     closedAt: "Thời gian đóng",
     options: "Lựa chọn",
     payload: "Dữ liệu câu hỏi",
-    members: (count: number) => `Thành viên (${count})`,
+    members: (count: number) => `Thành viên đã tham gia lớp (${count})`,
     noMembers: "Chưa có thành viên.",
     joinedAt: "Ngày tham gia",
     joinedVia: "Tham gia qua",
@@ -119,6 +136,9 @@ const COPY = {
   },
   en: {
     title: "Class details",
+    addStudents: "Add students",
+    enterClassroom: "Enter classroom",
+    studentCount: (count: number | undefined) => `Class size: ${count ?? "—"} ${count === 1 ? "student" : "students"}`,
     close: "Close",
     loadError: "Could not load class details.",
     retry: "Try again",
@@ -186,6 +206,17 @@ const COPY = {
     endSeconds: "End time (seconds)",
     originalText: "Original text",
     translation: "Translation",
+    summaries: (count: number) => `Lesson summaries (${count})`,
+    summaryTitle: "Lesson summary",
+    noSummaries: "No summaries.",
+    generatedStatus: "Generation status",
+    overview: "Overview",
+    lectureStructure: "Lecture structure",
+    keyConcepts: "Key concepts",
+    vocabulary: "Vocabulary",
+    examples: "Examples",
+    takeaways: "Key takeaways",
+    clarification: "Further clarification",
     questionsAndAnswers: (count: number) => `Questions and answers (${count})`,
     noQuestions: "No questions.",
     anonymous: "Anonymous",
@@ -209,7 +240,7 @@ const COPY = {
     closedAt: "Closed",
     options: "Options",
     payload: "Question data",
-    members: (count: number) => `Members (${count})`,
+    members: (count: number) => `Students who joined the class (${count})`,
     noMembers: "No members.",
     joinedAt: "Joined",
     joinedVia: "Joined via",
@@ -231,7 +262,7 @@ const LABELS: Record<AppLanguage, Record<string, string>> = {
     REMOVED: "Đã rời lớp", SCHEDULED: "Đã lên lịch", COMPLETED: "Hoàn thành",
     CANCELLED: "Đã hủy", LIVE: "Đang diễn ra", ENDED: "Đã kết thúc",
     ONLINE: "Trực tuyến", OFFLINE: "Trực tiếp", CLASS: "Lớp học",
-    QUIZ: "Kiểm tra", EXAM: "Thi", OTHER: "Khác", LECTURE: "Bài giảng",
+    OTHER: "Khác", LECTURE: "Bài giảng",
     SLIDE: "Trang chiếu", AUDIO: "Âm thanh", TRANSCRIPT: "Phụ đề",
     SUMMARY_EXPORT: "Bản tóm tắt", PRIVATE: "Riêng tư", PUBLIC: "Công khai",
     CODE: "Mã lớp", QR: "Mã QR", ADMIN: "Quản trị", IMPORT: "Nhập danh sách",
@@ -240,15 +271,13 @@ const LABELS: Record<AppLanguage, Record<string, string>> = {
     STT: "Nhận dạng giọng nói", MANUAL: "Thủ công", IMPORTED: "Đã nhập",
     LECTURER: "Giảng viên", CHATBOT_ESCALATION: "Chuyển từ chatbot",
     EN: "Tiếng Anh", VI: "Tiếng Việt", MIXED: "Song ngữ",
-    POLL: "Bình chọn", MULTIPLE_CHOICE: "Trắc nghiệm", TRUE_FALSE: "Đúng / Sai",
-    SHORT_ANSWER: "Trả lời ngắn", ORDERING: "Sắp xếp", MATCHING: "Ghép đôi",
   },
   en: {
     ACTIVE: "Active", INACTIVE: "Inactive", ARCHIVED: "Archived",
     REMOVED: "Removed", SCHEDULED: "Scheduled", COMPLETED: "Completed",
     CANCELLED: "Cancelled", LIVE: "Live", ENDED: "Ended",
     ONLINE: "Online", OFFLINE: "In person", CLASS: "Class",
-    QUIZ: "Quiz", EXAM: "Exam", OTHER: "Other", LECTURE: "Lecture",
+    OTHER: "Other", LECTURE: "Lecture",
     SLIDE: "Slide", AUDIO: "Audio", TRANSCRIPT: "Transcript",
     SUMMARY_EXPORT: "Summary", PRIVATE: "Private", PUBLIC: "Public",
     CODE: "Class code", QR: "QR code", ADMIN: "Admin", IMPORT: "Import",
@@ -257,8 +286,6 @@ const LABELS: Record<AppLanguage, Record<string, string>> = {
     STT: "Speech recognition", MANUAL: "Manual", IMPORTED: "Imported",
     LECTURER: "Lecturer", CHATBOT_ESCALATION: "Chatbot escalation",
     EN: "English", VI: "Vietnamese", MIXED: "Bilingual",
-    POLL: "Poll", MULTIPLE_CHOICE: "Multiple choice", TRUE_FALSE: "True / false",
-    SHORT_ANSWER: "Short answer", ORDERING: "Ordering", MATCHING: "Matching",
   },
 };
 const text = (value: string | null | undefined) => value || "—";
@@ -269,9 +296,16 @@ function Field({ name, value }: { name: string; value: string | number }) {
   return <div><dt>{name}</dt><dd>{value}</dd></div>;
 }
 
-export default function ClassDetailModal({ classId, onClose, onSaved }: {
-  classId: string; onClose: () => void; onSaved: () => void;
+function SessionFocus({sessionId}: {sessionId:string}) {
+  const [open,setOpen] = useState(false);
+  const language = useAppLanguage();
+  return open ? <LessonMaterials teacher sessionId={sessionId}/> : <button type="button" onClick={()=>setOpen(true)}>{language==="vi"?"Xem và chỉnh sửa":"View and edit"}</button>;
+}
+
+export default function ClassDetailModal({ classId, studentCount, onClose, onSaved }: {
+  classId: string; studentCount?: number; onClose: () => void; onSaved: () => void;
 }) {
+  const router = useRouter();
   const language = useAppLanguage();
   const t = COPY[language];
   const label = (value: string | null | undefined) =>
@@ -286,6 +320,8 @@ export default function ClassDetailModal({ classId, onClose, onSaved }: {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const rosterDialog = useRef<HTMLDialogElement>(null);
   const [origin, setOrigin] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState<{
@@ -316,7 +352,7 @@ export default function ClassDetailModal({ classId, onClose, onSaved }: {
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !editing) onClose();
+      if (event.key === "Escape" && !editing && !rosterDialog.current?.open) onClose();
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
@@ -366,6 +402,20 @@ export default function ClassDetailModal({ classId, onClose, onSaved }: {
     </div>
   );
 
+  const enterClassroom = () => {
+    const session = detail?.sessions.find((item) => item.status.toUpperCase() === "LIVE")
+      ?? detail?.sessions.find((item) => item.status.toUpperCase() === "SCHEDULED");
+    if (!session) {
+      router.push("/giangvien/classroom");
+      return;
+    }
+    if (session.status.toUpperCase() !== "LIVE") {
+      router.push("/giangvien/classroom/" + encodeURIComponent(session.id));
+      return;
+    }
+    router.push("/room?session=" + encodeURIComponent(session.id));
+  };
+
   return (
     <>
     <div className={styles.modalOverlay}>
@@ -374,6 +424,22 @@ export default function ClassDetailModal({ classId, onClose, onSaved }: {
           <h2 id="class-detail-title">{t.title}</h2>
           <button ref={closeRef} type="button" className={styles.closeModalBtn} onClick={onClose} aria-label={t.close}><X size={18} /></button>
         </div>
+        {detail && !error && (
+          <div className={detailStyles.rosterActions}>
+            <span aria-live="polite">{t.studentCount(studentCount)}</span>
+            <div className={detailStyles.classroomActions}>
+              <button type="button" className={styles.btnPrimary} onClick={enterClassroom}>
+                <LogIn size={16} aria-hidden="true" /> {t.enterClassroom}
+              </button>
+              <button type="button" className={styles.btnPrimary} aria-haspopup="dialog" onClick={() => {
+                rosterDialog.current?.showModal();
+                setRosterOpen(true);
+              }}>
+                <UserPlus size={16} aria-hidden="true" /> {t.addStudents}
+              </button>
+            </div>
+          </div>
+        )}
         <div className={detailStyles.body}>
           {error ? (
             <div role="alert">{t.loadError}{" "}
@@ -487,6 +553,13 @@ export default function ClassDetailModal({ classId, onClose, onSaved }: {
                 ))}
               </section>
               <section>
+                <h3>{language === "vi" ? "Trọng tâm bài giảng" : "Lesson highlights"}</h3>
+                {detail.sessions.map(session => <details key={session.id}>
+                  <summary>{session.title}</summary>
+                  <SessionFocus sessionId={session.id}/>
+                </details>)}
+              </section>
+              <section>
                 <h3>{t.questionsAndAnswers(detail.questions.length)}</h3>
                 {!detail.questions.length && <p>{t.noQuestions}</p>}
                 {detail.questions.map((item) => (
@@ -566,6 +639,35 @@ export default function ClassDetailModal({ classId, onClose, onSaved }: {
         </div>
       </div>
     </div>
+    <dialog ref={rosterDialog} className={detailStyles.rosterDialog} aria-labelledby="roster-dialog-title"
+      onClose={() => setRosterOpen(false)}>
+      <div className={styles.modalHeader}>
+        <h2 id="roster-dialog-title">{t.addStudents}</h2>
+        <button type="button" className={styles.closeModalBtn} onClick={() => rosterDialog.current?.close()} aria-label={t.close}>
+          <X size={18} />
+        </button>
+      </div>
+      {rosterOpen && detail && (
+        <div className={detailStyles.rosterBody}>
+          <ClassRosterManager classId={classId} onStudentsChanged={onSaved} />
+          {detail.members.length > 0 && (
+            <details className={detailStyles.joinedMembers}>
+              <summary>{t.members(detail.members.length)}</summary>
+              {detail.members.map((item) => (
+                <article className={detailStyles.card} key={item.code}>
+                  <strong>{item.name} — {item.code}</strong>
+                  <dl className={detailStyles.grid}>
+                    <Field name={t.status} value={label(item.status)} />
+                    <Field name={t.joinedAt} value={date(item.joinedAt)} />
+                    <Field name={t.joinedVia} value={label(item.joinedVia)} />
+                  </dl>
+                </article>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
+    </dialog>
     {editing && <EditClassModal
       classItem={{ id: classId }}
       onClose={() => setEditing(false)}

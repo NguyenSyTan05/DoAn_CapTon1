@@ -9,7 +9,6 @@ import {
   Clock,
   Users,
   HelpCircle,
-  MapPin,
   Square,
   AlertCircle,
   Loader2,
@@ -20,6 +19,7 @@ import {
   Upload,
 } from "lucide-react";
 import api from "../../../services/api";
+import LessonMaterials from "@/components/learning/LessonMaterials";
 import styles from "./chitiet.module.css";
 
 type SessionStatus = "upcoming" | "live" | "ended";
@@ -56,6 +56,14 @@ type SessionMaterial = {
   previewUrl: string | null;
 };
 
+type StudentQuestion = {
+  id: string;
+  question: string;
+  answer: string | null;
+  status: "PENDING" | "ANSWERED" | "CLOSED" | string;
+  createdAt: string | null;
+};
+
 export type ChiTietPhienHocProps = {
   sessionId?: string;
   initialStatus?: SessionStatus;
@@ -88,6 +96,9 @@ export default function ChiTietPhienHoc({
   >(null);
   const [isUploadingMaterial, setIsUploadingMaterial] = useState(false);
   const [materialError, setMaterialError] = useState<string | null>(null);
+  const [studentQuestions, setStudentQuestions] = useState<StudentQuestion[]>([]);
+  const [questionsLoading, setQuestionsLoading] = useState(Boolean(sessionId));
+  const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<{
     previewUrl: string;
     src: string;
@@ -187,6 +198,44 @@ export default function ChiTietPhienHoc({
 
   useEffect(() => {
     let active = true;
+    if (!sessionId) {
+      return () => {
+        active = false;
+      };
+    }
+
+    setQuestionsLoading(true);
+    api
+      .get<{ items: StudentQuestion[] }>(
+        `/learning/sessions/${encodeURIComponent(sessionId)}/questions`,
+      )
+      .then(({ data }) => {
+        if (!active) return;
+        setStudentQuestions(data.items ?? []);
+        setQuestionsError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const responseData = axios.isAxiosError<{ message?: string; msg?: string }>(error)
+          ? error.response?.data
+          : undefined;
+        setQuestionsError(
+          responseData?.message ||
+            responseData?.msg ||
+            copy("Không thể tải câu hỏi của sinh viên.", "Could not load student questions."),
+        );
+      })
+      .finally(() => {
+        if (active) setQuestionsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [copy, sessionId]);
+
+  useEffect(() => {
+    let active = true;
     let objectUrl: string | null = null;
     const previewUrl = material?.previewUrl;
     if (!previewUrl?.startsWith("/")) {
@@ -256,11 +305,7 @@ export default function ChiTietPhienHoc({
       );
       setSession(data.session);
       setStatus(data.session.status);
-      if (data.session.deliveryMode === "OFFLINE") {
-        navigate(
-          `/giangvien/classroom/${encodeURIComponent(sessionId)}/offline`,
-        );
-      } else if (data.session.deliveryMode === "ONLINE") {
+      if (data.session.deliveryMode === "ONLINE" || data.session.deliveryMode === "OFFLINE") {
         navigate(`/room?session=${encodeURIComponent(sessionId)}`);
       } else {
         setErrorMessage(copy(
@@ -360,6 +405,13 @@ export default function ChiTietPhienHoc({
     }
   };
 
+  const openQuestionWorkspace = (view: "questions" | "groups" | "answers") => {
+    if (!sessionId) return;
+    navigate(
+      `/giangvien/qna?session=${encodeURIComponent(sessionId)}&view=${view}`,
+    );
+  };
+
   const lectureMaterialCard = (
     <div className={styles.card}>
       <h3 className={styles.sectionHeading}>{copy("Bài giảng của buổi học", "Session presentation")}</h3>
@@ -442,7 +494,75 @@ export default function ChiTietPhienHoc({
           </span>
         </>
       )}
+      {sessionId && <LessonMaterials key={sessionId} sessionId={sessionId} teacher/>}
     </div>
+  );
+
+  const studentQuestionsCard = (
+    <section className={`${styles.card} ${styles.preClassQuestionsCard}`}>
+      <div className={styles.preClassQuestionsHeader}>
+        <div>
+          <span className={styles.sectionEyebrow}>
+            {copy("CHUẨN BỊ TRƯỚC BUỔI HỌC", "BEFORE CLASS")}
+          </span>
+          <h3 className={styles.sectionHeading}>
+            {copy("Câu hỏi của sinh viên", "Student questions")}
+          </h3>
+          <p>
+            {copy(
+              "Xem trước các câu hỏi để chuẩn bị nội dung giải đáp.",
+              "Review questions in advance to prepare your response.",
+            )}
+          </p>
+        </div>
+        <span className={styles.questionCountBadge}>{studentQuestions.length}</span>
+      </div>
+
+      {questionsLoading ? (
+        <p className={styles.materialStatus}>
+          {copy("Đang tải câu hỏi sinh viên...", "Loading student questions...")}
+        </p>
+      ) : questionsError ? (
+        <p className={styles.materialError} role="alert">{questionsError}</p>
+      ) : studentQuestions.length === 0 ? (
+        <div className={styles.preClassEmpty}>
+          <MessageSquare size={20} aria-hidden="true" />
+          <span>{copy("Chưa có câu hỏi trước buổi học.", "No questions have been submitted yet.")}</span>
+        </div>
+      ) : (
+        <div className={styles.preClassQuestionList}>
+          {studentQuestions.map((question, index) => {
+            const isAnswered = question.status === "ANSWERED" || Boolean(question.answer);
+            return (
+              <article className={styles.preClassQuestion} key={question.id}>
+                <div className={styles.questionMeta}>
+                  <span className={styles.questionOrdinal}>#{index + 1}</span>
+                  <span className={isAnswered ? styles.answeredTag : styles.pendingTag}>
+                    {isAnswered ? copy("Đã trả lời", "Answered") : copy("Chờ trả lời", "Awaiting answer")}
+                  </span>
+                  {question.createdAt && (
+                    <time dateTime={question.createdAt}>
+                      {new Intl.DateTimeFormat(language === "en" ? "en-US" : "vi-VN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      }).format(new Date(question.createdAt))}
+                    </time>
+                  )}
+                </div>
+                <p>{question.question}</p>
+                {question.answer && (
+                  <div className={styles.questionAnswer}>
+                    <strong>{copy("Trả lời", "Answer")}</strong>
+                    <span>{question.answer}</span>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 
   return (
@@ -546,18 +666,6 @@ export default function ChiTietPhienHoc({
           )}
           {displayedStatus === "live" && (
             <div className={styles.startOptions}>
-              {session?.deliveryMode === "OFFLINE" && (
-                <button
-                  className={styles.btnPrimary}
-                  onClick={() =>
-                    navigate(
-                      `/giangvien/classroom/${encodeURIComponent(session.id)}/offline`,
-                    )
-                  }
-                >
-                  <MapPin size={16} /> {copy("Mở phòng học offline", "Open offline classroom")}
-                </button>
-              )}
               {session && (
                 <button
                   className={styles.btnPrimary}
@@ -568,7 +676,7 @@ export default function ChiTietPhienHoc({
                     )
                   }
                 >
-                  {copy("Mở phòng AI (phụ đề song ngữ)", "Open AI classroom (bilingual captions)")}
+                  {copy("Mở room giảng viên", "Open lecturer room")}
                 </button>
               )}
               <button
@@ -587,7 +695,8 @@ export default function ChiTietPhienHoc({
       {displayedStatus === "upcoming" ? (
         /* BƯỚC 1: TRANG THÁI TRƯỚC KHI BẮT ĐẦU */
         <div className={styles.gridUpcoming}>
-          <div className={styles.card}>
+          <div className={styles.preClassColumn}>
+            <div className={styles.card}>
             <h3 className={styles.cardTitle}>{copy("Thông tin phiên học", "Session information")}</h3>
             <div className={styles.infoGrid}>
               <div className={styles.infoItem}>
@@ -609,6 +718,9 @@ export default function ChiTietPhienHoc({
                 </span>
               </div>
             </div>
+            </div>
+
+            {studentQuestionsCard}
           </div>
 
           {lectureMaterialCard}
@@ -674,7 +786,13 @@ export default function ChiTietPhienHoc({
                       <h4>Anonymous Q&amp;A</h4>
                     </div>
                     <p>{copy("Theo dõi câu hỏi ẩn danh từ sinh viên.", "Review anonymous questions from students.")}</p>
-                    <button className={styles.btnToolAction}>{copy("Mở Q&A", "Open Q&A")}</button>
+                    <button
+                      type="button"
+                      className={styles.btnToolAction}
+                      onClick={() => openQuestionWorkspace("questions")}
+                    >
+                      {copy("Mở Q&A", "Open Q&A")}
+                    </button>
                   </div>
 
                   <div className={styles.toolItem}>
@@ -683,7 +801,11 @@ export default function ChiTietPhienHoc({
                       <h4>{copy("Nhóm câu hỏi", "Question clusters")}</h4>
                     </div>
                     <p>{copy("Xem các câu hỏi tương đồng được AI gom nhóm.", "Review related questions grouped by AI.")}</p>
-                    <button className={styles.btnToolAction}>
+                    <button
+                      type="button"
+                      className={styles.btnToolAction}
+                      onClick={() => openQuestionWorkspace("groups")}
+                    >
                       {copy("Xem nhóm câu hỏi", "View question groups")}
                     </button>
                   </div>
@@ -696,7 +818,11 @@ export default function ChiTietPhienHoc({
                     <p>
                       {copy("Trả lời câu hỏi đại diện và phân phối câu trả lời cho nhóm liên quan.", "Answer a representative question and share the answer with related groups.")}
                     </p>
-                    <button className={styles.btnToolAction}>
+                    <button
+                      type="button"
+                      className={styles.btnToolAction}
+                      onClick={() => openQuestionWorkspace("answers")}
+                    >
                       {copy("Quản lý trả lời", "Manage answers")}
                     </button>
                   </div>

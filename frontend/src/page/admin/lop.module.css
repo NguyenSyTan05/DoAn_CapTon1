@@ -162,7 +162,8 @@
 }
 
 .searchField,
-.selectField {
+.selectField,
+.dateField {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -180,7 +181,8 @@
   background: #f7f8fb;
 }
 
-.searchField input {
+.searchField input,
+.dateField input {
   width: 100%;
   min-width: 0;
   border: 0;
@@ -212,6 +214,15 @@
 .selectField > svg {
   flex: 0 0 auto;
   pointer-events: none;
+}
+
+.dateField {
+  flex: 0 1 190px;
+  min-width: 160px;
+}
+
+.dateField input {
+  cursor: pointer;
 }
 
 .modalOverlay {
@@ -607,7 +618,8 @@
     font-size: 0;
   }
 
-  .selectField {
+  .selectField,
+  .dateField {
     flex: 1 1 100%;
   }
 

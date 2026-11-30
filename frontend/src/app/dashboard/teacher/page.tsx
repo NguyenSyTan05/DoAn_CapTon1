@@ -1,8 +1,8 @@
 "use client";
 
 import { aiFetch } from "../../../lib/ai";
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useState, useEffect, useCallback, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import styles from "./dashboard_teacher.module.css";
 
 // [CUSTOM] Bảng dịch giao diện Dashboard Giảng viên — VN/EN. Gộp thẳng vào
@@ -50,6 +50,10 @@ const translations = {
     topicsCount: (n: number) => `${n} topics`,
     searchPlaceholder: "Search questions or topics...",
     clearSearch: "Clear Search",
+    filterAll: "All topics",
+    filterGroups: "Question groups",
+    filterPending: "Awaiting answer",
+    filterAnswered: "Answered",
 
     emptyNoMatch: "No matching questions",
     emptyNoQuestions: "No questions yet",
@@ -73,6 +77,8 @@ const translations = {
     sendToQA: "Send to Q&A",
     removeFromQA: "Remove from Q&A",
     questionIdLabel: (id: string) => `Question ID: ${id}`,
+    askedByLabel: (name: string) => `Asked by: ${name}`,
+    askedByUnknown: "Asked by: unknown (not saved)",
 
     aiInsights: "AI INSIGHTS",
     sessionOverview: "Session Overview",
@@ -157,6 +163,10 @@ const translations = {
     topicsCount: (n: number) => `${n} chủ đề`,
     searchPlaceholder: "Tìm câu hỏi hoặc chủ đề...",
     clearSearch: "Xoá tìm kiếm",
+    filterAll: "Tất cả chủ đề",
+    filterGroups: "Nhóm câu hỏi",
+    filterPending: "Chờ trả lời",
+    filterAnswered: "Đã trả lời",
 
     emptyNoMatch: "Không tìm thấy câu hỏi phù hợp",
     emptyNoQuestions: "Chưa có câu hỏi nào",
@@ -180,6 +190,8 @@ const translations = {
     sendToQA: "Gửi tới Q&A",
     removeFromQA: "Gỡ khỏi Q&A",
     questionIdLabel: (id: string) => `Mã câu hỏi: ${id}`,
+    askedByLabel: (name: string) => `Người hỏi: ${name}`,
+    askedByUnknown: "Người hỏi: chưa xác định (chưa được lưu)",
 
     aiInsights: "THÔNG TIN AI",
     sessionOverview: "Tổng quan phiên học",
@@ -233,6 +245,11 @@ interface QuestionInput {
   id: string;
   text: string;
   timestamp: string;
+}
+
+interface QuestionAuthor {
+  name: string;
+  code?: string;
 }
 
 interface QuestionEcho {
@@ -290,11 +307,20 @@ interface SlideEngagementItem {
   question_count: number;
 }
 
+// [CUSTOM] backend chạy trên cùng máy chủ, khác port — dùng hostname hiện
+// tại thay vì hardcode "localhost" để dashboard mở từ thiết bị khác trong
+// mạng LAN vẫn gọi đúng backend (nhất quán với student/page.tsx).
 // [PHẦN 1] aiFetch() (lib/ai.ts) tự gắn ?session=<id> của phiên đang mở (mở dashboard từ /room hoặc
 // /dashboard/teacher?session=<id>) để câu hỏi/câu trả lời/slide tách theo phiên, kèm JWT.
 
-export default function TeacherDashboard() {
+function TeacherDashboard() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedView = searchParams.get("view");
+  const workspaceView =
+    requestedView === "groups" || requestedView === "answers"
+      ? requestedView
+      : "questions";
 
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [data, setData] = useState<AggregateResponse | null>(null);
@@ -305,6 +331,7 @@ export default function TeacherDashboard() {
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, AnswerOutput>>({});
+  const [questionAuthors, setQuestionAuthors] = useState<Record<string, QuestionAuthor>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [searchTerm, setSearchTerm] = useState("");
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
@@ -332,8 +359,7 @@ export default function TeacherDashboard() {
   useEffect(() => {
     const saved = localStorage.getItem("dashboard_language");
     if (saved === "en" || saved === "vi") {
-      const timer = window.setTimeout(() => setLanguage(saved), 0);
-      return () => window.clearTimeout(timer);
+      setLanguage(saved);
     }
   }, []);
 
@@ -426,6 +452,7 @@ export default function TeacherDashboard() {
           representative_text: cluster.representative_text,
           total_count: cluster.total_count,
           answer_text: text,
+          question_ids: cluster.questions.map((question) => question.id),
         }),
       });
       setDrafts((prev) => ({ ...prev, [cluster.representative_id]: "" }));
@@ -437,7 +464,7 @@ export default function TeacherDashboard() {
 
   const removeAnswer = async (representativeId: string) => {
     try {
-      await aiFetch(`/api/v1/answers/${encodeURIComponent(representativeId)}`, {
+      await aiFetch(`/api/v1/answers/${representativeId}`, {
         method: "DELETE",
       });
       await fetchAnswers();
@@ -502,14 +529,10 @@ export default function TeacherDashboard() {
       setData(result);
       await fetchAnswers();
       await fetchSlideEngagement();
-    } catch (error: unknown) {
+    } catch (error: any) {
       console.error("Aggregation API error:", error);
 
-      setErrorMessage(
-        error instanceof Error && error.message
-          ? error.message
-          : "Unable to connect to the AI backend.",
-      );
+      setErrorMessage(error.message || "Unable to connect to the AI backend.");
     } finally {
       setLoading(false);
     }
@@ -520,31 +543,16 @@ export default function TeacherDashboard() {
   ========================================================= */
 
   useEffect(() => {
-    let role: string | undefined;
-    try {
-      const stored = JSON.parse(localStorage.getItem("user") || "null");
-      role = typeof stored?.role === "string" ? stored.role : undefined;
-    } catch {
-      role = undefined;
-    }
-    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("user_role") || "teacher";
 
-    if (!token || !role) {
-      router.push("/login");
-      return;
-    }
-
-    if (!["giang_vien", "lecturer", "teacher"].includes(role)) {
+    if (role !== "teacher") {
       alert(t.onlyTeacherAlert);
       router.push("/");
       return;
     }
 
-    const timer = window.setTimeout(() => {
-      setIsAuthorized(true);
-      void fetchClusters();
-    }, 0);
-    return () => window.clearTimeout(timer);
+    setIsAuthorized(true);
+    fetchClusters();
     // t.onlyTeacherAlert cố tình không đưa vào deps — effect này chỉ nên
     // chạy 1 lần lúc mount, không nên chạy lại mỗi khi đổi ngôn ngữ.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -586,7 +594,7 @@ export default function TeacherDashboard() {
       // trên), khiến topic vừa "xoá" lại hồi sinh ngay sau khi refresh.
       await Promise.all(
         Array.from(idsToRemove).map((id) =>
-          aiFetch(`/api/v1/questions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+          aiFetch(`/api/v1/questions/${id}`, { method: "DELETE" }),
         ),
       );
 
@@ -616,12 +624,10 @@ export default function TeacherDashboard() {
     if (!data?.clusters) return [];
 
     const keyword = searchTerm.toLowerCase().trim();
-
-    if (!keyword) {
-      return data.clusters;
-    }
-
     return data.clusters.filter((cluster) => {
+      if (workspaceView === "answers" && !answers[cluster.representative_id]) {
+        return false;
+      }
       const representativeMatch = cluster.representative_text
         .toLowerCase()
         .includes(keyword);
@@ -630,9 +636,15 @@ export default function TeacherDashboard() {
         question.text.toLowerCase().includes(keyword),
       );
 
-      return representativeMatch || questionMatch;
+      return !keyword || representativeMatch || questionMatch;
     });
-  }, [data, searchTerm]);
+  }, [answers, data, searchTerm, workspaceView]);
+
+  const openWorkspaceView = (view: "questions" | "groups" | "answers") => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("view", view);
+    router.replace(`/dashboard/teacher?${params.toString()}`);
+  };
 
   /* =========================================================
      DASHBOARD METRICS
@@ -693,20 +705,14 @@ export default function TeacherDashboard() {
         <nav className={styles.navigation}>
           <div className={styles.navSectionTitle}>{t.navWorkspace}</div>
 
-          <button
-            className={`${styles.navItem} ${styles.navItemActive}`}
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-          >
+          <button className={`${styles.navItem} ${styles.navItemActive}`}>
             <span className={styles.navIcon}>▦</span>
             {t.navOverview}
           </button>
 
           <button
-            className={styles.navItem}
-            onClick={() => {
-              setSearchTerm("");
-              document.getElementById("topics")?.scrollIntoView({ behavior: "smooth" });
-            }}
+            className={`${styles.navItem} ${workspaceView === "questions" ? styles.navItemActive : ""}`}
+            onClick={() => openWorkspaceView("questions")}
           >
             <span className={styles.navIcon}>?</span>
             {t.navQuestions}
@@ -716,10 +722,8 @@ export default function TeacherDashboard() {
           </button>
 
           <button
-            className={styles.navItem}
-            onClick={() =>
-              document.getElementById("topics")?.scrollIntoView({ behavior: "smooth" })
-            }
+            className={`${styles.navItem} ${workspaceView === "groups" ? styles.navItemActive : ""}`}
+            onClick={() => openWorkspaceView("groups")}
           >
             <span className={styles.navIcon}>◈</span>
             {t.navAiTopics}
@@ -728,12 +732,7 @@ export default function TeacherDashboard() {
             </span>
           </button>
 
-          <button
-            className={styles.navItem}
-            onClick={() =>
-              document.getElementById("slide-analytics")?.scrollIntoView({ behavior: "smooth" })
-            }
-          >
+          <button className={styles.navItem}>
             <span className={styles.navIcon}>▥</span>
             {t.navAnalytics}
           </button>
@@ -760,7 +759,7 @@ export default function TeacherDashboard() {
 
           <button
             className={styles.backClassroom}
-            onClick={() => router.push("/giangvien/classroom")}
+            onClick={() => router.push("/")}
           >
             {t.backToClassroom}
           </button>
@@ -902,7 +901,7 @@ export default function TeacherDashboard() {
             CONTENT GRID
         ===================================================== */}
 
-        <section id="topics" className={styles.contentGrid}>
+        <section className={styles.contentGrid}>
           {/* TOPICS */}
 
           <div className={styles.topicsPanel}>
@@ -938,6 +937,36 @@ export default function TeacherDashboard() {
               </div>
             </div>
 
+            <div className={styles.qaFilters} role="group" aria-label="Question status filters">
+              <button
+                type="button"
+                className={workspaceView === "questions" ? styles.qaFilterActive : styles.qaFilter}
+                onClick={() => openWorkspaceView("questions")}
+              >
+                {t.filterAll}
+                <span>{data?.metrics.total_questions ?? totalStoredCount}</span>
+              </button>
+              <button
+                type="button"
+                className={workspaceView === "groups" ? styles.qaFilterActive : styles.qaFilter}
+                onClick={() => openWorkspaceView("groups")}
+              >
+                {t.filterGroups}
+                <span>{data?.metrics.total_clusters ?? 0}</span>
+              </button>
+              <button
+                type="button"
+                className={workspaceView === "answers" ? styles.qaFilterActive : styles.qaFilter}
+                onClick={() => openWorkspaceView("answers")}
+              >
+                {t.filterAnswered}
+                <span>{Math.max(0, (data?.metrics.total_clusters ?? 0) - unansweredClusters)}</span>
+              </button>
+              <span className={styles.pendingCount}>
+                {t.filterPending}: <strong>{unansweredClusters}</strong>
+              </span>
+            </div>
+
             {/* EMPTY */}
 
             {(!data || filteredClusters.length === 0) && (
@@ -965,7 +994,7 @@ export default function TeacherDashboard() {
 
             {/* CLUSTERS */}
 
-            <div id="answers" className={styles.clusterList}>
+            <div className={styles.clusterList}>
               {filteredClusters.map((cluster, index) => {
                 const isExpanded = expandedClusterId === cluster.cluster_id;
 
@@ -983,8 +1012,8 @@ export default function TeacherDashboard() {
                   >
                     <div
                       className={styles.clusterHeader}
-                      onClick={() => {
-                        setExpandedClusterId(isExpanded ? null : cluster.cluster_id);
+                      onClick={(e) =>{
+                       setExpandedClusterId(isExpanded ? null : cluster.cluster_id)
                       }}
                     >
                       <div className={styles.rank}>#{index + 1}</div>
@@ -1162,7 +1191,17 @@ export default function TeacherDashboard() {
                               <div className={styles.questionContent}>
                                 <p>{question.text}</p>
 
-                                <span>{t.questionIdLabel(question.id)}</span>
+                                <span>
+                                  {questionAuthors[question.id]
+                                    ? t.askedByLabel(
+                                        questionAuthors[question.id].code
+                                          ? `${questionAuthors[question.id].name} (${questionAuthors[question.id].code})`
+                                          : questionAuthors[question.id].name,
+                                      )
+                                    : t.askedByUnknown}
+                                  {" · "}
+                                  {t.questionIdLabel(question.id)}
+                                </span>
                               </div>
                             </div>
                           ))}
@@ -1244,7 +1283,7 @@ export default function TeacherDashboard() {
             )}
             {/* SLIDE ENGAGEMENT — đối chiếu timestamp câu hỏi với timestamp
                 chuyển slide (SlideViewer.tsx), tính sẵn ở backend */}
-            <div id="slide-analytics" className={styles.slideChart}>
+            <div className={styles.slideChart}>
               <div className={styles.slideChartHeader}>
                 <h3>{t.slideEngagementTitle}</h3>
                 <p>{t.slideEngagementDesc}</p>
@@ -1435,5 +1474,19 @@ export default function TeacherDashboard() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function TeacherDashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className={styles.loadingScreen}>
+          <div className={styles.loadingSpinner} />
+        </div>
+      }
+    >
+      <TeacherDashboard />
+    </Suspense>
   );
 }

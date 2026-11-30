@@ -11,8 +11,6 @@ import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { Link, useNavigate } from "@/lib/router-compat";
 import SiteHeader from "@/components/shell/site-header";
-import { extractApiError } from "@/lib/auth-form";
-import { setAppLanguage, useAppLanguage, type AppLanguage as Language } from "@/lib/language";
 import authService from "../../services/auth.service";
 import { clearExpiredSession, getStoredSession, ROLE_HOME } from "@/lib/session";
 import { classJoinCode, studentJoinPath } from "@/lib/class-join";
@@ -20,6 +18,8 @@ import styles from "./login.module.css";
 
 // Giao diện lấy từ /sinhvien; logic đăng nhập dùng API Flask (/auth/login).
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type Language = "vi" | "en";
 
 const copy = {
   vi: {
@@ -91,6 +91,23 @@ const localizeError = (message: string, language: Language): string => {
   return key ? copy[language][key] : message;
 };
 
+function subscribeToLanguage(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener("classbridge-language-change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("classbridge-language-change", onStoreChange);
+  };
+}
+
+function getLanguageSnapshot(): Language {
+  return localStorage.getItem("app_lang") === "en" ? "en" : "vi";
+}
+
+function getServerLanguageSnapshot(): Language {
+  return "vi";
+}
+
 function subscribeToLocation(onStoreChange: () => void) {
   window.addEventListener("popstate", onStoreChange);
   return () => window.removeEventListener("popstate", onStoreChange);
@@ -119,10 +136,37 @@ function loginDestination(role: string | undefined, home: string): string {
     : home;
 }
 
+function getLoginErrorDetails(error: unknown) {
+  if (!error || typeof error !== "object" || !("response" in error)) {
+    return { hasResponse: false as const };
+  }
+
+  const response = error.response;
+  if (!response || typeof response !== "object") {
+    return { hasResponse: true as const };
+  }
+
+  const data = "data" in response ? response.data : undefined;
+  return {
+    hasResponse: true as const,
+    status: "status" in response && typeof response.status === "number"
+      ? response.status
+      : undefined,
+    code:
+      data && typeof data === "object" && "code" in data && typeof data.code === "string"
+        ? data.code
+        : undefined,
+  };
+}
+
 export default function LoginPage() {
   const navigate = useNavigate();
   const pathname = usePathname();
-  const language = useAppLanguage();
+  const language = useSyncExternalStore(
+    subscribeToLanguage,
+    getLanguageSnapshot,
+    getServerLanguageSnapshot,
+  );
   const expiredFromUrl = useSyncExternalStore(
     subscribeToLocation,
     getExpiredSnapshot,
@@ -137,6 +181,19 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [ignoreExpired, setIgnoreExpired] = useState(false);
   const displayedError = error || (expiredFromUrl && !ignoreExpired ? text.expired : "");
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  const changeLanguage = (nextLanguage: Language) => {
+    localStorage.setItem("app_lang", nextLanguage);
+    window.dispatchEvent(
+      new CustomEvent("classbridge-language-change", {
+        detail: nextLanguage.toUpperCase(),
+      }),
+    );
+  };
 
   // Bị đẩy về /login?expired=1 khi token hết hạn
   useEffect(() => {
@@ -175,7 +232,7 @@ export default function LoginPage() {
       else if (target) navigate(loginDestination(data.user?.role, target), { replace: true });
       else setError(text.invalidAccount);
     } catch (err: unknown) {
-      const details = extractApiError(err);
+      const details = getLoginErrorDetails(err);
       if (details.code === "email_not_found") setError(text.emailNotRegistered);
       else if (details.code === "account_disabled") setError(text.accountDisabled);
       else if (details.code === "password_incorrect") setError(text.incorrectPassword);
@@ -213,7 +270,7 @@ export default function LoginPage() {
         variant="auth"
         authAction="register"
         language={language}
-        onLanguageChange={setAppLanguage}
+        onLanguageChange={changeLanguage}
       />
       <main className={styles.main}>
         <div className={styles.card}>

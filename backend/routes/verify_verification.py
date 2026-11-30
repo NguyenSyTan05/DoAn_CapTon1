@@ -1,19 +1,15 @@
 import smtplib
+import secrets
+import time
 
 from flask import Blueprint, current_app, jsonify, request
 
-from extensions import db
-from request_limits import request_limit_exceeded
 from verification_service import (
     challenge_ttl_seconds,
-    check_selected_number,
-    generate_number_choices,
-    is_dev_otp_fallback_enabled,
-    load_otp_challenge,
-    mark_registration_verified,
-    rotate_wrong_otp_choice,
     send_verification_email,
+    verification_challenges,
 )
+from request_limits import request_limit_exceeded
 
 verify_verification_bp = Blueprint(
     "verify_verification", __name__, url_prefix="/auth/verification"
@@ -29,11 +25,12 @@ def verify_email_code():
         return jsonify({"message": "Invalid verification request."}), 400
     challenge_id = payload.get("challengeId")
     selected_number = payload.get("selectedNumber")
-    if not isinstance(challenge_id, str) or not challenge_id:
+    if not isinstance(challenge_id, str):
         return jsonify({"message": "Verification expired. Request a new email code."}), 400
+    challenge = verification_challenges.get(challenge_id)
 
-    challenge = load_otp_challenge(challenge_id, "REGISTER")
-    if not challenge:
+    if not challenge or time.monotonic() >= challenge["expires_at"]:
+        verification_challenges.pop(challenge_id, None)
         return jsonify({"message": "Verification expired. Request a new email code."}), 400
 
     if type(selected_number) is not int or selected_number not in challenge["choices"]:
@@ -42,8 +39,14 @@ def verify_email_code():
     if challenge.get("verified"):
         return jsonify({"verified": True}), 200
 
-    if not check_selected_number(challenge, selected_number):
-        new_code, new_choices = generate_number_choices()
+    if selected_number != challenge["code"]:
+        new_code = secrets.randbelow(201) - 100
+        new_choices = [new_code]
+        while len(new_choices) < 4:
+            choice = secrets.randbelow(201) - 100
+            if choice not in new_choices:
+                new_choices.append(choice)
+        secrets.SystemRandom().shuffle(new_choices)
 
         try:
             send_verification_email(challenge["email"], new_code)
@@ -58,28 +61,17 @@ def verify_email_code():
                 "message": "Could not resend the verification email. Please try again.",
             }), 503
 
-        try:
-            rotate_wrong_otp_choice(challenge_id, challenge, "REGISTER", new_code, new_choices)
-        except Exception:
-            db.session.rollback()
-            current_app.logger.exception("Failed to update registration OTP attempt")
-            return jsonify({"message": "Could not update verification challenge."}), 500
-
-        resp_body = {
+        challenge.update({
+            "code": new_code,
+            "choices": new_choices,
+            "expires_at": time.monotonic() + challenge_ttl_seconds,
+        })
+        return jsonify({
             "verified": False,
             "message": "That number did not match. A new verification number was emailed.",
             "choices": new_choices,
             "expiresIn": challenge_ttl_seconds,
-        }
-        if is_dev_otp_fallback_enabled():
-            resp_body["devCode"] = new_code
-        return jsonify(resp_body), 200
+        }), 200
 
-    try:
-        mark_registration_verified(challenge_id, challenge)
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Failed to mark registration OTP as verified")
-        return jsonify({"message": "Could not verify email right now."}), 500
-
+    challenge["verified"] = True
     return jsonify({"verified": True}), 200

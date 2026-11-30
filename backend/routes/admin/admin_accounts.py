@@ -2,13 +2,12 @@ import re
 from datetime import date
 from uuid import UUID
 from flask import Blueprint, current_app, jsonify, request
-from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 
 from account_service import account_email_exists
-from auth_utils import active_admin_required
+from auth_utils import ADMIN_REQUIRED_MESSAGE, ADMIN_ROLE, role_required
 from email_utils import is_valid_email_format
 from extensions import db
 
@@ -124,7 +123,7 @@ def _account_row(account_type, account_id):
 
 
 @admin_accounts_bp.route("", methods=["GET"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def list_accounts():
     try:
         page = max(1, int(request.args.get("page", "1")))
@@ -211,7 +210,7 @@ def list_accounts():
 
 
 @admin_accounts_bp.route("", methods=["POST"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def create_account():
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
@@ -296,7 +295,7 @@ def create_account():
 
 
 @admin_accounts_bp.route("/<path:account_id>", methods=["PATCH"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def update_account(account_id):
     parsed_id = _parse_account_id(account_id)
     payload = request.get_json(silent=True)
@@ -353,17 +352,7 @@ def update_account(account_id):
     if "status" in payload:
         if payload["status"] not in ("Active", "Inactive"):
             return jsonify({"message": "Trạng thái tài khoản không hợp lệ."}), 400
-        next_active = payload["status"] == "Active"
-        if account_type == "admin" and not next_active:
-            actor_email = str(get_jwt_identity() or "").strip().lower()
-            if (current.get("email") or "").strip().lower() == actor_email:
-                return jsonify({"message": "Bạn không thể tự vô hiệu hóa tài khoản quản trị đang đăng nhập."}), 400
-            active_admins = db.session.execute(
-                text("SELECT COUNT(*) FROM admins WHERE is_active = TRUE")
-            ).scalar_one()
-            if current.get("is_active") and int(active_admins or 0) <= 1:
-                return jsonify({"message": "Không thể vô hiệu hóa quản trị viên hoạt động cuối cùng."}), 400
-        updates["is_active"] = next_active
+        updates["is_active"] = payload["status"] == "Active"
     if payload.get("password"):
         password_error = _validate_password(payload["password"])
         if password_error:
@@ -391,7 +380,7 @@ def update_account(account_id):
 
 
 @admin_accounts_bp.route("/<path:account_id>", methods=["DELETE"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def delete_account(account_id):
     parsed_id = _parse_account_id(account_id)
     if parsed_id is None:
@@ -399,19 +388,6 @@ def delete_account(account_id):
     account_type, account_id_value = parsed_id
     table, primary_key, _ = ACCOUNT_TABLES[account_type]
     try:
-        if account_type == "admin":
-            target = _account_row("admin", account_id_value)
-            if not target:
-                return jsonify({"message": "Không tìm thấy tài khoản."}), 404
-            actor_email = str(get_jwt_identity() or "").strip().lower()
-            if (target.get("email") or "").strip().lower() == actor_email:
-                return jsonify({"message": "Bạn không thể tự xóa tài khoản quản trị đang đăng nhập."}), 400
-            active_admins = db.session.execute(
-                text("SELECT COUNT(*) FROM admins WHERE is_active = TRUE")
-            ).scalar_one()
-            if target.get("is_active") and int(active_admins or 0) <= 1:
-                return jsonify({"message": "Không thể xóa quản trị viên hoạt động cuối cùng."}), 400
-
         result = db.session.execute(
             text(f"DELETE FROM {table} WHERE {primary_key} = CAST(:account_id AS uuid)"),
             {"account_id": account_id_value},
@@ -431,7 +407,7 @@ def delete_account(account_id):
 
 
 @admin_accounts_bp.route("/<path:account_id>/activity", methods=["GET"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def account_activity(account_id):
     parsed_id = _parse_account_id(account_id)
     if parsed_id is None:

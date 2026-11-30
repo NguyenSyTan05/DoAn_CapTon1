@@ -3,17 +3,17 @@
 import {
   useEffect,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
 import { Link } from "@/lib/router-compat";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import SiteHeader from "@/components/shell/site-header";
-import { COMMON_PASSWORDS, extractApiError } from "@/lib/auth-form";
-import { setAppLanguage, useAppLanguage } from "@/lib/language";
 import authService from "../../services/auth.service";
 import styles from "./register.module.css";
 
+type Language = "vi" | "en";
 type Challenge = {
   challengeId: string;
   choices: number[];
@@ -105,8 +105,65 @@ const copy = {
 
 type ErrorKey = keyof typeof copy.en;
 
+const COMMON_PASSWORDS = [
+  "password", "password1", "password123", "password123!", "qwerty123",
+  "admin123", "welcome1", "letmein123", "iloveyou1", "abc12345",
+  "12345678", "123456789", "qwerty123!", "student123!",
+];
+
+function subscribeToLanguage(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener("classbridge-language-change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("classbridge-language-change", onStoreChange);
+  };
+}
+
+function getLanguageSnapshot(): Language {
+  return localStorage.getItem("app_lang") === "en" ? "en" : "vi";
+}
+
+function getServerLanguageSnapshot(): Language {
+  return "vi";
+}
+
+function getApiError(error: unknown) {
+  if (!error || typeof error !== "object" || !("response" in error)) {
+    return {
+      hasResponse: false,
+      status: undefined as number | undefined,
+      code: "",
+      message: "",
+    };
+  }
+  const response = error.response;
+  if (!response || typeof response !== "object") {
+    return { hasResponse: true, status: undefined, code: "", message: "" };
+  }
+  const data = "data" in response ? response.data : undefined;
+  return {
+    hasResponse: true,
+    status: "status" in response && typeof response.status === "number"
+      ? response.status
+      : undefined,
+    code:
+      data && typeof data === "object" && "code" in data && typeof data.code === "string"
+        ? data.code
+        : "",
+    message:
+      data && typeof data === "object" && "message" in data && typeof data.message === "string"
+        ? data.message
+        : "",
+  };
+}
+
 export default function ForgotPasswordPage() {
-  const language = useAppLanguage();
+  const language = useSyncExternalStore(
+    subscribeToLanguage,
+    getLanguageSnapshot,
+    getServerLanguageSnapshot,
+  );
   const t = copy[language];
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [email, setEmail] = useState("");
@@ -136,8 +193,17 @@ export default function ForgotPasswordPage() {
     return () => window.clearInterval(timer);
   }, [expiresAt, step]);
 
+  const setLanguage = (nextLanguage: Language) => {
+    localStorage.setItem("app_lang", nextLanguage);
+    window.dispatchEvent(
+      new CustomEvent("classbridge-language-change", {
+        detail: nextLanguage.toUpperCase(),
+      }),
+    );
+  };
+
   const showApiError = (apiError: unknown, fallback: ErrorKey): ErrorKey => {
-    const details = extractApiError(apiError);
+    const details = getApiError(apiError);
     if (details.status === 429) return "rateLimited";
     if (details.status === 503) return "unavailable";
     if (!details.hasResponse) return "backendUnavailable";
@@ -294,7 +360,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className={styles.page}>
-      <SiteHeader variant="auth" language={language} onLanguageChange={setAppLanguage} />
+      <SiteHeader variant="auth" language={language} onLanguageChange={setLanguage} />
       <main className={styles.main}>
         <section className={styles.card} aria-labelledby="forgot-password-title">
           <h1 id="forgot-password-title" className={styles.title}>

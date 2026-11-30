@@ -29,7 +29,6 @@ CREATE TABLE admins (
 
 CREATE TABLE lecturers (
     lecturer_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    lecturer_code VARCHAR(30),
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     phone VARCHAR(30) UNIQUE,
@@ -42,10 +41,6 @@ CREATE TABLE lecturers (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-
-CREATE UNIQUE INDEX uq_lecturers_lecturer_code
-    ON lecturers (lecturer_code)
-    WHERE lecturer_code IS NOT NULL;
 
 CREATE TABLE students (
     student_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -117,6 +112,8 @@ CREATE TABLE classes (
     semester VARCHAR(30),
     academic_year VARCHAR(20),
     qr_code_url TEXT,
+    course_type VARCHAR(10),  -- migration 006: LEC / PRJ / LAB ...
+    custom_course_type VARCHAR(30),  -- migration 007: mã tùy chỉnh khi course_type = OTHER
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','INACTIVE','ARCHIVED')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -131,6 +128,33 @@ CREATE TABLE class_members (
     joined_via VARCHAR(20) NOT NULL DEFAULT 'CODE' CHECK (joined_via IN ('CODE','QR','ADMIN','IMPORT')),
     UNIQUE (class_id, student_id)
 );
+
+CREATE TABLE class_roster_fields (
+    field_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    class_id UUID NOT NULL REFERENCES classes(class_id) ON DELETE CASCADE,
+    field_label VARCHAR(80) NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX uq_class_roster_fields_label_ci
+    ON class_roster_fields(class_id, lower(field_label));
+
+CREATE TABLE class_roster_students (
+    roster_student_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    class_id UUID NOT NULL REFERENCES classes(class_id) ON DELETE CASCADE,
+    full_name VARCHAR(100) NOT NULL,
+    student_code VARCHAR(30) NOT NULL,
+    extra_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (class_id, student_code),
+    CHECK (length(trim(full_name)) > 0),
+    CHECK (length(trim(student_code)) > 0)
+);
+
+CREATE INDEX idx_class_roster_students_class_name
+    ON class_roster_students(class_id, full_name, student_code);
 
 -- ---------------------------------------------------------------------
 -- 3. SCHEDULES AND EXCEL IMPORT
@@ -161,6 +185,7 @@ CREATE TABLE class_schedules (
     start_time TIMESTAMPTZ NOT NULL,
     end_time TIMESTAMPTZ NOT NULL,
     room_name VARCHAR(100),
+    location VARCHAR(200),  -- migration 006: địa điểm/cơ sở
     meeting_url TEXT,
     recurrence_rule TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','COMPLETED','CANCELLED')),
@@ -369,8 +394,10 @@ CREATE TABLE questions (
     normalized_text TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','GROUPED','ANSWERED','CLOSED')),
     is_anonymous BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    client_ref VARCHAR(100)  -- id do client tạo (migration 005); idempotency + nạp lại RAM của ai-service
 );
+CREATE UNIQUE INDEX uq_questions_session_client_ref ON questions(session_id, client_ref) WHERE client_ref IS NOT NULL;
 
 CREATE TABLE question_groups (
     group_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -406,6 +433,7 @@ CREATE TABLE answers (
     lecturer_id UUID NOT NULL REFERENCES lecturers(lecturer_id) ON DELETE RESTRICT,
     answer_en TEXT NOT NULL,
     answer_vi TEXT NOT NULL,
+    total_count INTEGER NOT NULL DEFAULT 1,  -- migration 005
     source_type VARCHAR(20) NOT NULL DEFAULT 'LECTURER' CHECK (source_type IN ('LECTURER','CHATBOT_ESCALATION')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -642,31 +670,6 @@ CREATE INDEX idx_audit_logs_actor_admin ON audit_logs(admin_id, created_at DESC)
 CREATE INDEX idx_audit_logs_actor_lecturer ON audit_logs(lecturer_id, created_at DESC);
 CREATE INDEX idx_audit_logs_actor_student ON audit_logs(student_id, created_at DESC);
 CREATE INDEX idx_otp_contact_purpose ON otp_verifications(contact_value, purpose, created_at DESC);
-CREATE INDEX idx_questions_session_status ON questions(session_id, status, created_at DESC);
-CREATE INDEX idx_transcripts_session_lang ON transcripts(session_id, language, chunk_index);
-
--- ---------------------------------------------------------------------
--- 11B. AUTO-UPDATE `updated_at` TRIGGERS
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_set_updated_at()
-RETURNS TRIGGER AS $$
-BEGIN
-    NEW.updated_at = CURRENT_TIMESTAMP;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER trg_admins_updated_at BEFORE UPDATE ON admins FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_lecturers_updated_at BEFORE UPDATE ON lecturers FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_students_updated_at BEFORE UPDATE ON students FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_classes_updated_at BEFORE UPDATE ON classes FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_class_schedules_updated_at BEFORE UPDATE ON class_schedules FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_lesson_summaries_updated_at BEFORE UPDATE ON lesson_summaries FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_student_notes_updated_at BEFORE UPDATE ON student_notes FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_question_groups_updated_at BEFORE UPDATE ON question_groups FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_answers_updated_at BEFORE UPDATE ON answers FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_chatbot_conversations_updated_at BEFORE UPDATE ON chatbot_conversations FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_session_statistics_updated_at BEFORE UPDATE ON session_statistics FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
 
 -- ---------------------------------------------------------------------
 -- 12. DASHBOARD VIEWS
@@ -698,6 +701,36 @@ LEFT JOIN slide_interactions si ON si.slide_id = ls.slide_id
 LEFT JOIN questions q ON q.slide_id = ls.slide_id
 LEFT JOIN student_sessions ss ON ss.student_session_id = si.student_session_id
 GROUP BY ls.slide_id, ls.session_id, s.class_id, ls.slide_number, ls.title;
+
+-- Lecturer assessment uploads and AI-generated question sets.
+CREATE TABLE IF NOT EXISTS assessment_contents (
+    schedule_id UUID PRIMARY KEY
+        REFERENCES class_schedules(schedule_id) ON DELETE CASCADE,
+    content_mode VARCHAR(10) NOT NULL
+        CHECK (content_mode IN ('FILE', 'AI')),
+    question_type VARCHAR(20) NOT NULL
+        CHECK (question_type IN ('MULTIPLE_CHOICE', 'ESSAY', 'MIXED')),
+    file_name TEXT,
+    file_mime_type TEXT,
+    file_data BYTEA,
+    questions JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_assessment_contents_payload CHECK (
+        (content_mode = 'FILE'
+            AND question_type IN ('MULTIPLE_CHOICE', 'ESSAY')
+            AND file_name IS NOT NULL
+            AND file_mime_type IS NOT NULL
+            AND file_data IS NOT NULL
+            AND questions IS NULL)
+        OR
+        (content_mode = 'AI'
+            AND file_name IS NULL
+            AND file_mime_type IS NULL
+            AND file_data IS NULL
+            AND questions IS NOT NULL
+            AND jsonb_typeof(questions) = 'array')
+    )
+);
 
 COMMIT;
 

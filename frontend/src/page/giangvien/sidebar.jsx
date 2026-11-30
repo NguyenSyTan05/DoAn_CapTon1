@@ -6,14 +6,13 @@ import {
   BookOpen,
   CalendarDays,
   ChevronLeft,
-  ClipboardCheck,
+  FileText,
+  Grid2x2,
   LayoutDashboard,
   LogOut,
   Menu,
   MessagesSquare,
-  Network,
   Presentation,
-  Reply,
   Settings,
 } from "lucide-react";
 import authService from "../../services/auth.service";
@@ -32,14 +31,9 @@ export const PRIMARY_ITEMS = [
     icon: BookOpen,
   },
   {
-    label: { vi: "Lịch học", en: "Schedule" },
+    label: { vi: "Lịch dạy của tôi", en: "My teaching schedule" },
     href: "/giangvien/lichhoc",
     icon: CalendarDays,
-  },
-  {
-    label: { vi: "Kiểm tra", en: "Assessments" },
-    href: "/giangvien/kiemtra",
-    icon: ClipboardCheck,
   },
   {
     label: { vi: "Phòng học", en: "Classroom" },
@@ -47,19 +41,19 @@ export const PRIMARY_ITEMS = [
     icon: Presentation,
   },
   {
-    label: { vi: "Hỏi đáp ẩn danh", en: "Anonymous Q&A" },
+    label: { vi: "Chat and Q&A", en: "Chat and Q&A" },
     href: "/giangvien/qna",
     icon: MessagesSquare,
   },
   {
-    label: { vi: "Câu hỏi", en: "Questions" },
-    href: "/giangvien/question",
-    icon: Network,
+    label: { vi: "Tài liệu & Tóm tắt AI", en: "Materials & AI summaries" },
+    href: "/giangvien/lesson-summaries",
+    icon: FileText,
   },
   {
-    label: { vi: "Câu trả lời", en: "Answers" },
-    href: "/giangvien/answers",
-    icon: Reply,
+    label: { vi: "Tổng kết & Bản đồ nhiệt", en: "Session Summary & Heatmap" },
+    href: "/giangvien/summary",
+    icon: Grid2x2,
   },
 ];
 

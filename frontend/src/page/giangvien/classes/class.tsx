@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import axios from "axios";
+import { useRouter } from "next/navigation";
 import {
   BookOpen,
   Search,
@@ -18,6 +20,7 @@ import {
 import { useAppLanguage } from "@/lib/language";
 import * as XLSX from "xlsx";
 import api from "../../../services/api";
+import authService from "@/services/auth.service";
 import { listLecturerClasses } from "@/services/class-timetable.service";
 import styles from "./class.module.css";
 import AddClassModal, { downloadTemplate, type AddSource } from "./AddClassModal";
@@ -42,6 +45,7 @@ const COPY = {
     search: "Tìm kiếm tên lớp, mã lớp, mã môn...",
     searchLabel: "Tìm kiếm lớp",
     class: "Lớp",
+    allClasses: "Tất cả lớp",
     filterAll: "Tất cả",
     selectAll: "Chọn tất cả lớp",
     classCode: "Mã lớp",
@@ -51,8 +55,15 @@ const COPY = {
     hours: "Tiến độ buổi học",
     actions: "Thao tác",
     loading: "Đang tải danh sách lớp...",
-    loadError: "Không thể tải danh sách lớp. Vui lòng thử lại.",
+    loadError: "Máy chủ không trả về danh sách lớp.",
+    classConnectionError: "Không kết nối được với API danh sách lớp.",
+    classAccessError: "Tài khoản hiện tại không có quyền xem danh sách lớp.",
+    classSessionError: "Phiên đăng nhập không còn hợp lệ.",
+    retry: "Tải lại",
+    signInAgain: "Đăng nhập lại",
     empty: "Chưa có lớp học nào.",
+    hoursUnit: "giờ",
+    selectClass: "Chọn lớp",
     details: "Xem chi tiết",
     edit: "Chỉnh sửa",
     scheduleMaterials: "Lịch học & bài giảng",
@@ -66,12 +77,23 @@ const COPY = {
       deleted > 0
         ? `Đã xóa ${deleted} lớp. Không thể xóa các lớp: ${failedCodes}.`
         : `Không thể xóa các lớp: ${failedCodes}.`,
+    templateError: "Không thể tải file mẫu. Vui lòng thử lại.",
     noExport: "Không có lớp nào để xuất.",
+    importError: "Không thể nhập file Excel. Hãy dùng file mẫu của hệ thống.",
     deleteConfirm: "Bạn có chắc chắn muốn xóa lớp học này không?",
     deleteError: "Không thể xóa lớp học. Vui lòng thử lại.",
+    required: "Vui lòng điền đầy đủ thông tin bắt buộc (Mã môn học, Tên môn học, Số giờ học)!",
+    updated: "Đã cập nhật lớp học.",
+    missingClassId: "Đã tạo lớp học nhưng máy chủ không trả mã lớp để tải bài giảng lên. Bạn có thể tải file trong mục Lịch học & bài giảng.",
+    uploadFailure: "Đã tạo lớp học, nhưng chưa tải được bài giảng cho: ",
+    uploadLater: ". Bạn có thể tải lại trong mục Lịch học & bài giảng.",
+    importSuccess: "Đã thêm lớp học và tải bài giảng lên.",
+    sessionsFailure: "Đã tạo lớp học nhưng không thể tải danh sách buổi học để gắn bài giảng. Hãy tải file trong mục Lịch học & bài giảng.",
+    created: "Đã thêm lớp học.",
     sessionListError: "Không thể tải danh sách buổi học.",
     slidesUploaded: "Đã tải bài giảng lên.",
     slideUploadError: "Không thể tải bài giảng lên.",
+    sessionLabel: "Buổi",
     weekday: "Chủ nhật",
     noSchedule: "Chưa có lịch",
   },
@@ -87,6 +109,7 @@ const COPY = {
     search: "Search class, class code, or course code...",
     searchLabel: "Search classes",
     class: "Class",
+    allClasses: "All classes",
     filterAll: "All",
     selectAll: "Select all classes",
     classCode: "Class code",
@@ -96,8 +119,15 @@ const COPY = {
     hours: "Session progress",
     actions: "Actions",
     loading: "Loading classes...",
-    loadError: "Could not load classes. Please try again.",
+    loadError: "The server could not return the class list.",
+    classConnectionError: "Could not connect to the class list API.",
+    classAccessError: "This account does not have access to the class list.",
+    classSessionError: "Your sign-in session is no longer valid.",
+    retry: "Try again",
+    signInAgain: "Sign in again",
     empty: "No classes yet.",
+    hoursUnit: "hours",
+    selectClass: "Select class",
     details: "View details",
     edit: "Edit",
     scheduleMaterials: "Schedule & lecture materials",
@@ -111,12 +141,23 @@ const COPY = {
       deleted > 0
         ? `Deleted ${deleted} classes. Could not delete: ${failedCodes}.`
         : `Could not delete: ${failedCodes}.`,
+    templateError: "Could not download the template. Please try again.",
     noExport: "There are no classes to export.",
+    importError: "Could not import the Excel file. Please use the provided template.",
     deleteConfirm: "Are you sure you want to delete this class?",
     deleteError: "Could not delete the class. Please try again.",
+    required: "Fill in all required fields (course code, course name, and class hours).",
+    updated: "Class updated.",
+    missingClassId: "The class was created, but the server did not return its ID for uploading materials. You can upload files under Schedule & lecture materials.",
+    uploadFailure: "Class created, but materials could not be uploaded for: ",
+    uploadLater: ". You can retry under Schedule & lecture materials.",
+    importSuccess: "Class and lecture materials added.",
+    sessionsFailure: "Class created, but sessions could not be loaded for attaching materials. Upload them later under Schedule & lecture materials.",
+    created: "Class added.",
     sessionListError: "Could not load class sessions.",
     slidesUploaded: "Lecture materials uploaded.",
     slideUploadError: "Could not upload lecture materials.",
+    sessionLabel: "Session",
     weekday: "Sunday",
     noSchedule: "No schedule",
   },
@@ -142,7 +183,23 @@ const completionPercentage = (cls: ClassItem) =>
 
 const displayClassCode = (cls: ClassItem) => cls.courseCode?.trim() || cls.name;
 
+type ClassListError = {
+  message: "loadError" | "classConnectionError" | "classAccessError" | "classSessionError";
+  status?: number;
+};
+
+function getClassListError(error: unknown): ClassListError {
+  if (!axios.isAxiosError(error)) return { message: "loadError" };
+
+  const status = error.response?.status;
+  if (status === 401 || status === 422) return { message: "classSessionError", status };
+  if (status === 403) return { message: "classAccessError", status };
+  if (!status) return { message: "classConnectionError" };
+  return { message: "loadError", status };
+}
+
 export default function ClassManagement() {
+  const router = useRouter();
   const language = useAppLanguage();
   const t = COPY[language];
   const formatScheduleLabel = (value: string) =>
@@ -151,7 +208,8 @@ export default function ClassManagement() {
       : value;
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<ClassListError | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [classCodeFilter, setClassCodeFilter] = useState("all");
   const [courseNameFilter, setCourseNameFilter] = useState("all");
@@ -168,23 +226,20 @@ export default function ClassManagement() {
     right: number;
   } | null>(null);
 
-  // Tải danh sách lớp học từ backend (database)
   useEffect(() => {
-    let active = true;
-    listLecturerClasses()
+    const controller = new AbortController();
+    listLecturerClasses(controller.signal)
       .then((data) => {
-        if (active) setClasses(data);
+        if (!controller.signal.aborted) setClasses(data);
       })
-      .catch(() => {
-        if (active) setLoadError(true);
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setLoadError(getClassListError(error));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [loadAttempt]);
 
   useEffect(() => {
     if (!openActionsClassId) return undefined;
@@ -250,6 +305,7 @@ export default function ClassManagement() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
   const [detailClassId, setDetailClassId] = useState<string | null>(null);
+  const detailClass = classes.find((cls) => cls.id === detailClassId);
 
   // State cho modal buổi học & upload bài giảng
   const [sessionsModal, setSessionsModal] = useState<{
@@ -303,15 +359,15 @@ export default function ClassManagement() {
     XLSX.writeFile(workbook, language === "vi" ? "danh_sach_lop.xlsx" : "class_list.xlsx");
   };
 
-  // Tải lại danh sách lớp sau khi tạo lớp mới (kèm các buổi học đã sinh)
-  const reloadClasses = async () => {
-    try {
-      const refreshed = await listLecturerClasses();
-      setClasses(refreshed);
-      setLoadError(false);
-    } catch {
-      setLoadError(true);
-    }
+  const reloadClasses = () => {
+    setLoading(true);
+    setLoadError(null);
+    setLoadAttempt((attempt) => attempt + 1);
+  };
+
+  const signInAgain = () => {
+    authService.logout();
+    router.replace("/login");
   };
 
   // Xử lý mở Modal chỉnh sửa
@@ -610,7 +666,14 @@ export default function ClassManagement() {
             ) : loadError ? (
               <tr>
                 <td className={styles.tableEmpty} colSpan={7}>
-                  <span>{t.loadError}</span>
+                  <div className={styles.tableLoadError} role="alert">
+                    <span>{t[loadError.message]}{loadError.status && ` (HTTP ${loadError.status})`}</span>
+                    {loadError.message === "classSessionError" ? (
+                      <button type="button" onClick={signInAgain}>{t.signInAgain}</button>
+                    ) : (
+                      <button type="button" onClick={reloadClasses}>{t.retry}</button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ) : filteredClasses.length === 0 ? (
@@ -786,15 +849,16 @@ export default function ClassManagement() {
         </table>
       </div>
 
-      {detailClassId && (
-        <ClassDetailModal classId={detailClassId} onClose={() => setDetailClassId(null)} onSaved={() => void reloadClasses()} />
+      {detailClass && (
+        <ClassDetailModal key={detailClass.id} classId={detailClass.id} studentCount={detailClass.studentCount}
+          onClose={() => setDetailClassId(null)} onSaved={reloadClasses} />
       )}
 
       {isModalOpen && editingClass && (
         <EditClassModal
           classItem={editingClass}
           onClose={() => setIsModalOpen(false)}
-          onSaved={() => void reloadClasses()}
+          onSaved={reloadClasses}
         />
       )}
 
@@ -802,7 +866,7 @@ export default function ClassManagement() {
         <AddClassModal
           initialSource={createSource}
           onClose={() => setCreateSource(null)}
-          onCreated={() => void reloadClasses()}
+          onCreated={reloadClasses}
         />
       )}
 

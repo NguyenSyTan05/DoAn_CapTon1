@@ -13,12 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from auth_utils import ADMIN_ROLE, LECTURER_ROLE, STUDENT_ROLES, current_role, role_denied
 from extensions import db
-from user_lookup import (
-    current_lecturer_id,
-    current_student_id,
-    lecturer_session_href,
-    student_session_href,
-)
+from user_lookup import current_lecturer_id, current_student_id
 
 
 search_bp = Blueprint("search", __name__, url_prefix="/search")
@@ -55,6 +50,17 @@ def _result(kind, ident, title, subtitle, href):
         "subtitle": subtitle or "",
         "href": href,
     }
+
+
+def _lecturer_session_href(session_id, status):
+    if status == "LIVE":
+        return f"/room?session={session_id}"
+    state = "ended" if status in ("ENDED", "CANCELLED") else "upcoming"
+    return f"/giangvien/classroom/{session_id}?status={state}"
+
+
+def _student_session_href(session_id, status):
+    return f"/room?session={session_id}" if status == "LIVE" else f"/sinhvien/classroom/{session_id}"
 
 
 def _rows(sql, params):
@@ -107,7 +113,7 @@ def _search_lecturer(lecturer_id, pattern):
                 row["id"],
                 row["session_title"],
                 row["class_name"],
-                lecturer_session_href(row["id"], row["status"]),
+                _lecturer_session_href(row["id"], row["status"]),
             )
         )
 
@@ -156,7 +162,7 @@ def _search_lecturer(lecturer_id, pattern):
                 row["id"],
                 _snippet(row["original_text"]),
                 row["session_title"],
-                lecturer_session_href(row["session_id"], row["status"]),
+                _lecturer_session_href(row["session_id"], row["status"]),
             )
         )
 
@@ -181,7 +187,7 @@ def _search_lecturer(lecturer_id, pattern):
                 row["id"],
                 _snippet(row["answer_vi"] or row["answer_en"]),
                 row["session_title"],
-                lecturer_session_href(row["session_id"], row["status"]),
+                _lecturer_session_href(row["session_id"], row["status"]),
             )
         )
 
@@ -220,13 +226,14 @@ def _search_student(student_id, pattern):
 
     for row in _rows(
         f"""
-        SELECT c.class_code, c.class_name, co.course_name
+        SELECT c.class_id::text AS "id", c.class_code, c.class_name, co.course_name, l.full_name
         FROM classes c
         {member}
+        JOIN lecturers l ON l.lecturer_id = c.lecturer_id
         LEFT JOIN courses co ON co.course_id = c.course_id
         WHERE c.status = 'ACTIVE'
           AND ({_ilike('c.class_name')} OR {_ilike('c.class_code')}
-               OR {_ilike('co.course_name')} OR {_ilike('co.course_code')})
+               OR {_ilike('co.course_name')} OR {_ilike('co.course_code')} OR {_ilike('l.full_name')})
         ORDER BY c.class_name
         LIMIT :limit
         """,
@@ -237,8 +244,8 @@ def _search_student(student_id, pattern):
                 "class",
                 row["class_code"],
                 row["class_name"],
-                f"{row['class_code']}" + (f" · {row['course_name']}" if row["course_name"] else ""),
-                "/sinhvien",
+                f"{row['class_code']} · {row['full_name']}",
+                f"/sinhvien/my-class?classId={row['id']}",
             )
         )
 
@@ -261,7 +268,7 @@ def _search_student(student_id, pattern):
                 row["id"],
                 row["session_title"],
                 row["class_name"],
-                student_session_href(row["id"], row["status"]),
+                _student_session_href(row["id"], row["status"]),
             )
         )
 
@@ -287,19 +294,20 @@ def _search_student(student_id, pattern):
                 row["id"],
                 _snippet(row["answer_vi"] or row["answer_en"]),
                 row["session_title"],
-                student_session_href(row["session_id"], row["status"]),
+                _student_session_href(row["session_id"], row["status"]),
             )
         )
 
     for row in _rows(
         f"""
-        SELECT lf.file_id::text AS id, lf.file_name, c.class_name,
-               s.session_id::text AS session_id, s.status
+        SELECT lf.file_id::text AS id, lf.file_name, c.class_name, c.class_id::text AS class_id,
+               s.session_id::text AS session_id
         FROM lecture_files lf
         LEFT JOIN sessions s ON s.session_id = lf.session_id
         JOIN classes c ON c.class_id = COALESCE(lf.class_id, s.class_id)
         {member}
         WHERE c.status = 'ACTIVE' AND lf.visibility IN ('CLASS', 'PUBLIC')
+          AND (lf.session_id IS NULL OR s.class_id = c.class_id)
           AND ({_ilike('lf.file_name')} OR {_ilike('lf.original_file_name')})
         ORDER BY lf.uploaded_at DESC
         LIMIT :limit
@@ -312,7 +320,8 @@ def _search_student(student_id, pattern):
                 row["id"],
                 row["file_name"],
                 row["class_name"],
-                student_session_href(row["session_id"], row["status"]) if row["session_id"] else "/sinhvien",
+                f"/sinhvien/materials?classId={row['class_id']}"
+                + (f"&sessionId={row['session_id']}" if row["session_id"] else ""),
             )
         )
     return results

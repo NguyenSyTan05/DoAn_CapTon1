@@ -8,11 +8,11 @@ diagram feature. [EXISTING LIBRARY: Pydantic]
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class SlideEventRequest(BaseModel):
-    slide_number: int = Field(ge=1)
+    slide_number: int
 
 
 class SlideEventOutput(BaseModel):

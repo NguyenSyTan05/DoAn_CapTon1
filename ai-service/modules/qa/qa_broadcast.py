@@ -21,22 +21,21 @@ backs AnswerStore.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
 from fastapi import WebSocket
 
 logger = logging.getLogger("classbridge.qa_broadcast")
-_BROADCAST_SEND_TIMEOUT_S = 5.0
 
 
 class QAConnectionManager:
     def __init__(self) -> None:
         self._connections: dict[str, list[WebSocket]] = {}
 
-    async def connect(self, websocket: WebSocket, session: str = "") -> None:
-        await websocket.accept()
+    async def connect(self, websocket: WebSocket, session: str = "", *, accept: bool = True) -> None:
+        if accept:
+            await websocket.accept()
         self._connections.setdefault(session, []).append(websocket)
 
     def disconnect(self, websocket: WebSocket) -> None:
@@ -50,20 +49,14 @@ class QAConnectionManager:
         return len(self._connections.get(session, []))
 
     async def broadcast(self, message: dict[str, Any], session: str = "") -> None:
-        """Send concurrently to every client in `session` with per-client timeout so
-        one stalled client cannot block the classroom."""
-        connections = list(self._connections.get(session, []))
-        if not connections:
-            return
-
-        async def _send_one(conn: WebSocket) -> WebSocket | None:
+        """Send to every client connected to `session`. A client that fails to
+        receive (already gone but not yet cleaned up) is dropped instead of
+        breaking the broadcast for everyone else."""
+        stale: list[WebSocket] = []
+        for connection in list(self._connections.get(session, [])):
             try:
-                await asyncio.wait_for(conn.send_json(message), timeout=_BROADCAST_SEND_TIMEOUT_S)
-                return None
+                await connection.send_json(message)
             except Exception:
-                return conn
-
-        results = await asyncio.gather(*(_send_one(c) for c in connections))
-        for stale_conn in results:
-            if stale_conn is not None:
-                self.disconnect(stale_conn)
+                stale.append(connection)
+        for connection in stale:
+            self.disconnect(connection)

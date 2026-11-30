@@ -25,9 +25,9 @@ const TYPE_LABEL: Record<SearchResultType, { vi: string; en: string }> = {
   material: { vi: "Tài liệu", en: "Materials" },
 };
 
-type Props = { role?: string };
+type Props = { role?: string; onQueryChange?: (query: string) => void };
 
-export default function HeaderSearch({ role }: Props) {
+export default function HeaderSearch({ role, onQueryChange }: Props) {
   const language = useAppLanguage();
   const isEnglish = language === "en";
   const router = useRouter();
@@ -94,6 +94,7 @@ export default function HeaderSearch({ role }: Props) {
   const select = (item: SearchResult) => {
     setOpen(false);
     setQuery("");
+    onQueryChange?.("");
     setRemote([]);
     setActiveIndex(-1);
     router.push(item.href);
@@ -137,6 +138,7 @@ export default function HeaderSearch({ role }: Props) {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
+            onQueryChange?.(event.target.value);
             setActiveIndex(-1);
             setOpen(true);
           }}

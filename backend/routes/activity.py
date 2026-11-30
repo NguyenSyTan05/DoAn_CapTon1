@@ -5,7 +5,6 @@ from flask_jwt_extended import get_jwt, get_jwt_identity, verify_jwt_in_request
 from sqlalchemy import text
 
 from extensions import db
-from request_limits import request_limit_exceeded
 
 
 activity_bp = Blueprint("user_activity", __name__, url_prefix="/auth")
@@ -21,9 +20,6 @@ ACTORS = {
 
 @activity_bp.route("/activity", methods=["POST"])
 def record_click():
-    if request_limit_exceeded(("activity", request.remote_addr), 120, 60):
-        return jsonify({"message": "Too many activity events."}), 429
-
     payload = request.get_json(silent=True)
     payload = payload if isinstance(payload, dict) else {}
     page = str(payload.get("page") or "/")[:500]
@@ -36,23 +32,17 @@ def record_click():
         claims = get_jwt()
         identity = get_jwt_identity()
     except Exception:
-        # Activity logging is best effort: expired or missing tokens
+        # Activity logging is public and best effort: expired or missing tokens
         # must not prevent the click event from being recorded as SYSTEM.
         claims = {}
         identity = None
     role_data = ACTORS.get(claims.get("role"))
     actor_role, table, primary_key = role_data if role_data else ("SYSTEM", None, None)
     actor_email = identity.strip().lower() if isinstance(identity, str) else None
-    details_obj = {
-        "event": "click",
-        "page": page,
-        "tag": tag,
-        "label": label,
-        "elementId": element_id,
-        "actor_email": actor_email,
-        "entity_name": page,
-        "status": "success",
-    }
+    details = json.dumps(
+        {"event": "click", "page": page, "tag": tag, "label": label, "elementId": element_id},
+        ensure_ascii=False,
+    )
 
     try:
         with db.engine.begin() as connection:
@@ -68,18 +58,17 @@ def record_click():
             if actor_role != "SYSTEM" and actor_id is None:
                 actor_role = "SYSTEM"
 
-            details_full = json.dumps(details_obj, ensure_ascii=False)
-
             connection.execute(
                 text(
                     """
                     INSERT INTO audit_logs (
                         actor_role, admin_id, lecturer_id, student_id,
-                        action, entity_type, description, details, created_at
+                        action, entity_type, description, actor_email,
+                        entity_name, status, details, created_at
                     ) VALUES (
                         :actor_role, :admin_id, :lecturer_id, :student_id,
-                        'Click', 'ui_click', :description,
-                        CAST(:details AS jsonb), NOW()
+                        'Click', 'ui_click', :description, :actor_email,
+                        :entity_name, 'success', CAST(:details AS jsonb), NOW()
                     )
                     """
                 ),
@@ -89,7 +78,9 @@ def record_click():
                     "lecturer_id": actor_id if actor_role == "LECTURER" else None,
                     "student_id": actor_id if actor_role == "STUDENT" else None,
                     "description": f"Clicked {tag}" + (f": {label}" if label else ""),
-                    "details": details_full,
+                    "actor_email": actor_email,
+                    "entity_name": page,
+                    "details": details,
                 },
             )
     except Exception:

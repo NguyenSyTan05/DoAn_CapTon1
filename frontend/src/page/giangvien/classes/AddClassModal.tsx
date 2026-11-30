@@ -114,6 +114,7 @@ const COPY = {
     httpError: (status: number) => `Máy chủ trả về lỗi HTTP ${status}. Vui lòng liên hệ quản trị viên.`,
     saveError: "Không thể lưu lớp học.",
     uploadFailed: "Đã tạo lớp nhưng chưa tải được một số bài giảng; hãy thêm lại trong “Lịch học & bài giảng”.",
+    locale: "vi-VN",
   },
   en: {
     title: "Add classes",
@@ -195,6 +196,7 @@ const COPY = {
     httpError: (status: number) => `The server returned HTTP ${status}. Please contact an administrator.`,
     saveError: "Could not save the class.",
     uploadFailed: "Class created but some lectures failed to upload; add them again in “Schedule & materials”.",
+    locale: "en-US",
   },
 } as const;
 

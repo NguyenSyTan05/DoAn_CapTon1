@@ -3,18 +3,18 @@
 import {
   useEffect,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
 import { Link, useNavigate } from "@/lib/router-compat";
 import { IdCard, Lock, Mail, User, Eye, EyeOff } from "lucide-react";
-import { COMMON_PASSWORDS, extractApiError } from "@/lib/auth-form";
-import { setAppLanguage, useAppLanguage, type AppLanguage as Language } from "@/lib/language";
 import authService from "../../services/auth.service";
 import { ROLE_HOME } from "@/lib/session";
 import SiteHeader from "@/components/shell/site-header";
 import styles from "./register.module.css";
 
+type Language = "vi" | "en";
 type RegistrationRole = "student" | "lecturer";
 
 const REGISTRATION_CODE_TTL_SECONDS = 300;
@@ -157,9 +157,64 @@ const localizeError = (message: string, language: Language): string => {
   return key ? copy[language][key] : message;
 };
 
+const COMMON_PASSWORDS = [
+  "password", "password1", "password123", "password123!", "qwerty123",
+  "admin123", "welcome1", "letmein123", "iloveyou1", "abc12345",
+  "12345678", "123456789", "qwerty123!", "student123!",
+];
+
+const subscribeToLanguage = (onStoreChange: () => void) => {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener("classbridge-language-change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("classbridge-language-change", onStoreChange);
+  };
+};
+
+const getLanguageSnapshot = (): Language =>
+  localStorage.getItem("app_lang") === "en" ? "en" : "vi";
+
+const getServerLanguageSnapshot = (): Language => "vi";
+
+type ApiErrorDetails = {
+  hasResponse: boolean;
+  code?: string;
+  message?: string;
+};
+
+const getApiErrorDetails = (error: unknown): ApiErrorDetails => {
+  if (!error || typeof error !== "object" || !("response" in error)) {
+    return { hasResponse: false };
+  }
+
+  const response = error.response;
+  if (!response || typeof response !== "object") {
+    return { hasResponse: false };
+  }
+
+  const data = "data" in response ? response.data : undefined;
+  if (!data || typeof data !== "object") {
+    return { hasResponse: true };
+  }
+
+  return {
+    hasResponse: true,
+    code: "code" in data && typeof data.code === "string" ? data.code : undefined,
+    message:
+      "message" in data && typeof data.message === "string"
+        ? data.message
+        : undefined,
+  };
+};
+
 export default function RegisterPage() {
   const navigate = useNavigate();
-  const language = useAppLanguage();
+  const language = useSyncExternalStore(
+    subscribeToLanguage,
+    getLanguageSnapshot,
+    getServerLanguageSnapshot,
+  );
   const t = copy[language];
   const [step, setStep] = useState(1);
   const [role, setRole] = useState<RegistrationRole>("student");
@@ -266,8 +321,17 @@ export default function RegisterPage() {
     else form.requestSubmit();
   };
 
+  const setLanguage = (nextLanguage: Language) => {
+    localStorage.setItem("app_lang", nextLanguage);
+    window.dispatchEvent(
+      new CustomEvent("classbridge-language-change", {
+        detail: nextLanguage.toUpperCase(),
+      }),
+    );
+  };
+
   const translateApiError = (error: unknown, fallback: string) => {
-    const details = extractApiError(error);
+    const details = getApiErrorDetails(error);
     const codeMessages: Record<string, string> = {
       email_already_registered: t.emailAlreadyRegistered,
       email_not_found: t.emailNotFound,
@@ -335,7 +399,7 @@ export default function RegisterPage() {
       applyChallenge(challenge, Date.now());
       setStep(2);
     } catch (err: unknown) {
-      const details = extractApiError(err);
+      const details = getApiErrorDetails(err);
       setError(
         translateApiError(
           err,
@@ -448,7 +512,7 @@ export default function RegisterPage() {
       <SiteHeader
         variant="auth"
         language={language}
-        onLanguageChange={setAppLanguage}
+        onLanguageChange={setLanguage}
       />
 
       <main className={styles.main}>

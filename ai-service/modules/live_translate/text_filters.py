@@ -64,8 +64,7 @@ _ARTIFACTS = (
     "cảm ơn các bạn đã đón xem", "cảm ơn các bạn đã xem", "cảm ơn các bạn đã theo dõi",
     "cám ơn các bạn đã theo dõi", "cảm ơn các bạn đã lắng nghe", "cảm ơn quý vị và các bạn",
     "cảm ơn mọi người đã xem", "cám ơn các bạn, tạm biệt", "cảm ơn các bạn, tạm biệt",
-    "xin chào và hẹn gặp lại", "xin chào tạm biệt", "chào tạm biệt", "bye bye, tạm biệt",
-    "bài giảng đại học bằng tiếng việt", "bài giảng và hội thoại tiếng việt",
+    "xin chào và hẹn gặp lại", "xin chào tạm biệt", "chào tạm biệt", "bye bye, tạm biệt", "bài giảng đại học bằng tiếng việt", "bài giảng và hội thoại tiếng việt",
     "nội dung bài giảng và thảo luận trên lớp học", "thảo luận trên lớp học bằng tiếng việt",
     "đầy đủ dấu thanh điệu", "dấu câu rõ ràng từng từ ngữ", "ghiền mì gõ", "fap tv",
     "storm meeting done", "thank you for listening", "thanks for listening",
@@ -73,17 +72,19 @@ _ARTIFACTS = (
     "see you in the next video", "mbc news", "sbs news", "kbs news",
 )
 
-# Cụm có thể là lời giảng thật ("hãy xem video này", "người dịch", "tạm biệt các bạn"):
-# CHỈ chặn khi độ tin cậy thấp, giống _SILENCE_PHRASES.
+# Cụm có thể là lời giảng thật ("hãy xem video này", "người dịch" trong bài về dịch thuật,
+# "tạm biệt các bạn" cuối buổi): CHỈ chặn khi độ tin cậy thấp, giống _SILENCE_PHRASES.
 _WEAK_ARTIFACTS = (
     "xem video này", "video tiếp theo", "người dịch", "biên tập viên", "tạm biệt các bạn",
 )
 
-# Whisper ảo giác 1 từ khi nhìn slide/màn hình. Chỉ chặn khi CẢ CÂU là đúng từ đó;
-# tránh mất câu thật như "Today we process an image with a CNN" hay "In this video lecture...".
+# Whisper ảo giác 1 từ khi nhìn slide/màn hình. Chỉ chặn khi CẢ CÂU là đúng từ đó; trước đây khớp theo
+# chuỗi con nên mất cả câu thật như "Today we process an image with a CNN" hay "In this video lecture...".
 _STANDALONE_ARTIFACT_WORDS = {"picture", "image", "photo", "video", "pictures", "images", "photos", "videos"}
 
 # Mẫu câu cố định / câu "học vẹt" Whisper hay tự bịa khi không nói (im lặng, tiếng thở, tạp âm):
+# Chặn TUYỆT ĐỐI nếu cả câu chỉ khớp đúng mẫu này (không phụ thuộc no_speech_prob/avg_logprob).
+# Câu giảng thật dài hơn (VD: "Cảm ơn em đã hỏi về deadlock") vẫn được giữ nguyên.
 _BLOCKED_STANDALONE_PHRASES = {
     "i'm not", "i am not", "i see the light", "i'm coming", "i am coming",
     "i'm cold", "i'm single", "that is so", "big way", "big big way",
@@ -93,7 +94,8 @@ _BLOCKED_STANDALONE_PHRASES = {
 }
 
 # Lời chào, cảm ơn, tạm biệt và từ phản hồi siêu ngắn: giảng viên nói thật ở đầu/cuối buổi
-# nên KHÔNG chặn tuyệt đối; chỉ chặn khi độ tin cậy thấp.
+# ("Xin chào các bạn", "Thank you", "Cảm ơn các bạn") nên KHÔNG chặn tuyệt đối;
+# chỉ chặn khi độ tin cậy thấp (no_speech_prob cao hoặc avg_logprob thấp).
 _SILENCE_PHRASES = {
     "yeah", "yes", "no", "ok", "okay", "all right", "alright", "vâng", "dạ",
     "thank you", "thanks", "thank you so much", "thank you very much", "thanks a lot",

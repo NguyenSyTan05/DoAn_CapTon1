@@ -1,15 +1,13 @@
 import math
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
-
-VIETNAM_TZ = timezone(timedelta(hours=7))
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from auth_utils import active_admin_required
+from auth_utils import ADMIN_REQUIRED_MESSAGE, ADMIN_ROLE, role_required
 from extensions import db
 
 
@@ -19,7 +17,7 @@ admin_classes_bp = Blueprint(
 
 
 @admin_classes_bp.route("", methods=["GET"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def list_classes():
     try:
         page = max(1, int(request.args.get("page", "1")))
@@ -303,7 +301,7 @@ def list_classes():
 
 
 @admin_classes_bp.route("", methods=["POST"])
-@active_admin_required()
+@role_required(ADMIN_ROLE, message=ADMIN_REQUIRED_MESSAGE)
 def create_class():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -436,7 +434,7 @@ def create_class():
                     days=(day_offsets[weekday] - class_date.weekday()) % 7
                 )
                 recurrence_rule = f"FREQ=WEEKLY;BYDAY={weekday}"
-            start_at = datetime.combine(slot_date, slot_time, tzinfo=VIETNAM_TZ)
+            start_at = datetime.combine(slot_date, slot_time)
             end_at = start_at + timedelta(hours=float(duration_hours))
             db.session.execute(
                 text(
@@ -466,8 +464,7 @@ def create_class():
         return jsonify({"id": class_id, "message": "Đã thêm lớp học."}), 201
     except IntegrityError as error:
         db.session.rollback()
-        pg_code = getattr(error.orig, "pgcode", None) or getattr(error.orig, "sqlstate", None)
-        if pg_code == "23505":
+        if getattr(error.orig, "sqlstate", None) == "23505":
             return jsonify({"message": "Mã lớp đã tồn tại."}), 409
         current_app.logger.exception("Admin class creation constraint failed")
         return jsonify({"message": "Không thể lưu lớp học do dữ liệu không hợp lệ."}), 400
@@ -475,123 +472,3 @@ def create_class():
         db.session.rollback()
         current_app.logger.exception("Admin class creation failed")
         return jsonify({"message": "Không thể thêm lớp học."}), 503
-
-
-@admin_classes_bp.route("/<class_id>", methods=["PATCH"])
-@active_admin_required()
-def update_class(class_id):
-    try:
-        normalized_id = str(UUID(str(class_id)))
-    except ValueError:
-        return jsonify({"message": "Mã lớp học không hợp lệ."}), 400
-
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        return jsonify({"message": "Dữ liệu cập nhật lớp học không hợp lệ."}), 400
-
-    updates = {}
-    if "className" in payload:
-        name = payload["className"]
-        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 150:
-            return jsonify({"message": "Tên lớp học không hợp lệ (1–150 ký tự)."}), 400
-        updates["class_name"] = name.strip()
-    if "description" in payload:
-        desc = payload["description"]
-        if desc is not None and not isinstance(desc, str):
-            return jsonify({"message": "Mô tả lớp học không hợp lệ."}), 400
-        updates["description"] = (desc or "").strip() or None
-    if "status" in payload:
-        status_val = str(payload["status"] or "").strip().upper()
-        if status_val not in ("ACTIVE", "INACTIVE", "ARCHIVED"):
-            return jsonify({"message": "Trạng thái lớp chỉ nhận ACTIVE, INACTIVE hoặc ARCHIVED."}), 400
-        updates["status"] = status_val
-
-    room_name = payload.get("roomName")
-    if room_name is not None:
-        if not isinstance(room_name, str) or len(room_name.strip()) > 100:
-            return jsonify({"message": "Tên phòng học không hợp lệ (tối đa 100 ký tự)."}), 400
-        room_name = room_name.strip()
-
-    if not updates and room_name is None:
-        return jsonify({"message": "Không có thông tin nào để cập nhật."}), 400
-
-    try:
-        exists = db.session.execute(
-            text("SELECT 1 FROM classes WHERE class_id = CAST(:cid AS uuid)"),
-            {"cid": normalized_id},
-        ).scalar_one_or_none()
-        if not exists:
-            return jsonify({"message": "Không tìm thấy lớp học."}), 404
-
-        if updates:
-            assignments = ", ".join(f"{col} = :{col}" for col in updates)
-            db.session.execute(
-                text(f"UPDATE classes SET {assignments} WHERE class_id = CAST(:cid AS uuid)"),
-                {**updates, "cid": normalized_id},
-            )
-        if room_name is not None:
-            db.session.execute(
-                text(
-                    """
-                    UPDATE class_schedules
-                    SET room_name = NULLIF(:room_name, '')
-                    WHERE class_id = CAST(:cid AS uuid) AND status = 'SCHEDULED'
-                    """
-                ),
-                {"room_name": room_name, "cid": normalized_id},
-            )
-        db.session.commit()
-        return jsonify({"success": True, "id": normalized_id, "message": "Đã cập nhật lớp học."}), 200
-    except IntegrityError as error:
-        db.session.rollback()
-        pg_code = getattr(error.orig, "pgcode", None) or getattr(error.orig, "sqlstate", None)
-        if pg_code == "23505":
-            return jsonify({"message": "Mã lớp học bị trùng."}), 409
-        return jsonify({"message": "Không thể cập nhật lớp học do dữ liệu không hợp lệ."}), 400
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Admin class update failed")
-        return jsonify({"message": "Không thể cập nhật lớp học."}), 503
-
-
-@admin_classes_bp.route("/<class_id>", methods=["DELETE"])
-@active_admin_required()
-def delete_class(class_id):
-    try:
-        normalized_id = str(UUID(str(class_id)))
-    except ValueError:
-        return jsonify({"message": "Mã lớp học không hợp lệ."}), 400
-
-    try:
-        result = db.session.execute(
-            text(
-                """
-                UPDATE classes
-                SET status = 'INACTIVE'
-                WHERE class_id = CAST(:cid AS uuid)
-                  AND status <> 'INACTIVE'
-                """
-            ),
-            {"cid": normalized_id},
-        )
-        if result.rowcount == 0:
-            db.session.rollback()
-            return jsonify({"message": "Không tìm thấy lớp học đang hoạt động."}), 404
-
-        db.session.execute(
-            text(
-                """
-                UPDATE sessions
-                SET status = 'CANCELLED'
-                WHERE class_id = CAST(:cid AS uuid)
-                  AND status = 'SCHEDULED'
-                """
-            ),
-            {"cid": normalized_id},
-        )
-        db.session.commit()
-        return jsonify({"success": True, "message": "Đã đóng/xóa mềm lớp học."}), 200
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Admin class deletion failed")
-        return jsonify({"message": "Không thể xóa lớp học."}), 503

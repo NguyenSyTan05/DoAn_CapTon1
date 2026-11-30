@@ -244,7 +244,7 @@ def get_engagement_overview():
         answered_percent = (
             round(answered_groups * 100.0 / groups_total) if groups_total else 0
         )
-        pending_percent = (100 - answered_percent) if groups_total else 0
+        pending_percent = 100 - answered_percent
 
         monthly_usage = [
             {
@@ -397,28 +397,19 @@ def get_engagement_accounts():
                     ) per_day
                     GROUP BY actor_id
                 ),
-                class_session_totals AS (
-                    SELECT class_id, COUNT(*) AS total_sessions
-                    FROM sessions
-                    WHERE status IN ('LIVE', 'ENDED')
-                    GROUP BY class_id
-                ),
                 attendance AS (
                     SELECT ss.student_id,
                            s.class_id,
-                           LEAST(
-                               100,
-                               COALESCE(
-                                   ROUND(
-                                       COUNT(DISTINCT ss.session_id)::numeric * 100.0
-                                       / NULLIF(MAX(cst.total_sessions), 0)
-                                   ),
-                                   0
-                               )::int
-                           ) AS attendance_rate
+                           COALESCE(
+                               ROUND(
+                                   COUNT(*) FILTER (
+                                       WHERE ss.is_active OR ss.left_at IS NOT NULL
+                                   )::numeric * 100.0 / NULLIF(COUNT(*), 0)
+                               ),
+                               0
+                           )::int AS attendance_rate
                     FROM student_sessions ss
                     JOIN sessions s ON s.session_id = ss.session_id
-                    LEFT JOIN class_session_totals cst ON cst.class_id = s.class_id
                     GROUP BY ss.student_id, s.class_id
                 ),
                 enrolled AS (

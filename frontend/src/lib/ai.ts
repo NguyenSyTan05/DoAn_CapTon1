@@ -1,10 +1,10 @@
 /**
- * Địa chỉ backend AI (FastAPI) và phiên học hiện tại — gom về một chỗ thay vì viết cứng
- * `http://<host>:8000` ở nhiều file.
+ * Địa chỉ backend AI (FastAPI) / Cloud Gateway và phiên học hiện tại — gom về một chỗ thay vì
+ * viết cứng `http://<host>:8000` ở nhiều file.
  *
- *  - NEXT_PUBLIC_AI_URL (tuỳ chọn): ví dụ http://192.168.1.9:8000. Mặc định dùng hostname
- *    đang mở trang với cổng 8000, để mở từ thiết bị khác trong mạng LAN vẫn gọi đúng máy chủ.
- *  - Phiên học lấy từ `?session=<id>` hoặc đường dẫn `/.../classroom/<id>`.
+ *  - Khi mở trên Vercel (`*.vercel.app`), tự động định tuyến về cổng Cloudflare Tunnel thống nhất
+ *    (`DEFAULT_CLOUD_GATEWAY`) nếu biến môi trường chưa đặt hoặc còn trỏ vào localhost / tunnel cũ.
+ *  - Khi mở trên localhost hoặc mạng LAN (`192.168.x.x`), tự ánh xạ đúng hostname đang mở trang.
  */
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
@@ -49,11 +49,11 @@ export function resolveServiceOrigin(
   return configured;
 }
 
-function aiHttp(): string {
+export function aiHttp(): string {
   return resolveServiceOrigin(process.env.NEXT_PUBLIC_AI_URL, 8000, "http://localhost:8000");
 }
 
-function aiWs(): string {
+export function aiWs(): string {
   return aiHttp().replace(/^http/, "ws");
 }
 
@@ -69,7 +69,7 @@ export function currentSession(): string | null {
 type Param = string | number | boolean | null | undefined;
 
 /** Thêm query vào URL, bỏ qua giá trị rỗng/null. */
-function withParams(url: string, params: Record<string, Param>): string {
+export function withParams(url: string, params: Record<string, Param>): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== null && value !== undefined && value !== "") query.set(key, String(value));
@@ -78,15 +78,15 @@ function withParams(url: string, params: Record<string, Param>): string {
   return qs ? `${url}${url.includes("?") ? "&" : "?"}${qs}` : url;
 }
 
-/** URL REST của backend AI, tự gắn phiên hiện tại nếu đường dẫn chưa có ?session=. */
-function aiUrl(path: string): string {
+/** URL REST của backend AI, tự gắn phiên hiện tại nếu chưa có ?session=. */
+export function aiUrl(path: string, session: string | null = currentSession()): string {
   const full = `${aiHttp()}${path}`;
   if (/[?&]session=/.test(path)) return full;
-  return withParams(full, { session: currentSession() });
+  return withParams(full, { session });
 }
 
 /** Header xác thực cho backend AI: cùng JWT Flask lưu ở localStorage("token"). */
-function aiAuthHeaders(): Record<string, string> {
+export function aiAuthHeaders(): Record<string, string> {
   if (typeof window === "undefined") return {};
   const token = window.localStorage.getItem("token");
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -138,7 +138,6 @@ export function isAiAccessStatus(status: number): boolean {
 
 async function reportAiAccessError(path: string, res: Response): Promise<void> {
   if (res.status === 401) {
-    // Token hết hạn/bị thu hồi: xoá phiên đăng nhập và quay về trang đăng nhập.
     if (redirectingToLogin) return;
     redirectingToLogin = true;
     window.localStorage.removeItem("token");
@@ -167,36 +166,39 @@ async function reportAiAccessError(path: string, res: Response): Promise<void> {
   } else if (res.status === 404 && code === "session_not_found") {
     setAiAccessMessage(AI_ACCESS_MESSAGES.sessionNotFound);
   } else if (res.status === 422 && typeof detail === "string") {
-    // detail là chuỗi khi do kiểm tra phiên (core/auth.py); lỗi dữ liệu của pydantic là mảng.
     setAiAccessMessage(currentSession() ? AI_ACCESS_MESSAGES.invalidSession : AI_ACCESS_MESSAGES.missingSession);
   }
 }
 
 /**
  * fetch() tới REST của backend AI: tự gắn ?session=<phiên hiện tại> và Authorization: Bearer.
- * Mọi lời gọi REST tới ai-service nên đi qua hàm này.
- * Lỗi 401/403/404/422 về phiên học được tự báo bằng thông báo tiếng Việt (401: về /login?expired=1);
- * Response vẫn được trả lại nguyên vẹn cho nơi gọi.
  */
-export async function aiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+export async function aiFetch(
+  path: string,
+  init: RequestInit = {},
+  session: string | null = currentSession(),
+): Promise<Response> {
   const headers = new Headers(init.headers);
   for (const [key, value] of Object.entries(aiAuthHeaders())) {
     if (!headers.has(key)) headers.set(key, value);
   }
-  const res = await fetch(aiUrl(path), { ...init, headers });
+  const res = await fetch(aiUrl(path, session), { ...init, headers });
   if (typeof window !== "undefined" && isAiAccessStatus(res.status)) {
     void reportAiAccessError(path, res.clone()).catch(() => {});
   }
   return res;
 }
 
-/** URL WebSocket của backend AI, tự gắn phiên hiện tại và JWT token (nếu đã đăng nhập). */
+/** URL WebSocket của backend AI, tự gắn phiên hiện tại. */
 export function aiWsUrl(path: string, extra: Record<string, Param> = {}): string {
-  const token =
-    typeof window !== "undefined" ? window.localStorage.getItem("token") : null;
-  return withParams(`${aiWs()}${path}`, {
-    session: currentSession(),
-    token: token || undefined,
-    ...extra,
-  });
+  return withParams(`${aiWs()}${path}`, { session: currentSession(), ...extra });
+}
+
+/** WebSocket subprotocols carry the session credential without putting it in the URL. */
+export function aiWsProtocols(): string[] {
+  if (typeof window === "undefined") return ["classbridge.qa.v1"];
+  const token = window.localStorage.getItem("token");
+  return token
+    ? ["classbridge.qa.v1", `classbridge.bearer.${token}`]
+    : ["classbridge.qa.v1"];
 }

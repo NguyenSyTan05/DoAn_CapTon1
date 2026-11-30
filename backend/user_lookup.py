@@ -28,14 +28,3 @@ def current_lecturer_id():
 
 def current_student_id():
     return _active_account_id("students", "student_id")
-
-
-def lecturer_session_href(session_id, status):
-    if status == "LIVE":
-        return f"/dashboard/teacher?session={session_id}"
-    state = "ended" if status in ("ENDED", "CANCELLED") else "upcoming"
-    return f"/giangvien/classroom/{session_id}?status={state}"
-
-
-def student_session_href(session_id, status):
-    return f"/room?session={session_id}" if status == "LIVE" else f"/sinhvien/classroom/{session_id}"

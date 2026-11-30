@@ -2,9 +2,15 @@ import api from "./api";
 import type { ClassDraft } from "@/lib/timetable-parser";
 import type { ClassItem } from "@/page/giangvien/classes/classTypes";
 
-export async function listLecturerClasses(): Promise<ClassItem[]> {
-  const response = await api.get<{ classes: ClassItem[] }>("/auth/lecturer/classes");
-  return response.data.classes ?? [];
+export async function listLecturerClasses(signal?: AbortSignal): Promise<ClassItem[]> {
+  const response = await api.get<{ classes: ClassItem[] }>("/auth/lecturer/classes", {
+    signal,
+    timeout: 15000,
+  });
+  if (!Array.isArray(response.data?.classes)) {
+    throw new Error("Invalid class list response");
+  }
+  return response.data.classes;
 }
 
 type OptionalText = string | null;
@@ -38,6 +44,13 @@ export type LecturerClassDetail = {
     originalText: string; language: string; confidence: number | string | null;
     sourceType: string; createdAt: string;
     translations: { targetLanguage: string; translatedText: string; createdAt: string }[];
+  }[];
+  summaries: {
+    id: string; sessionId: string; lessonTitle: OptionalText; detectedSubject: OptionalText;
+    overview: OptionalText; lectureStructure: unknown; keyConcepts: unknown;
+    vocabulary: unknown; examples: unknown; keyTakeaways: unknown;
+    furtherClarification: unknown; generationStatus: string;
+    createdAt: string; updatedAt: string;
   }[];
   questions: {
     id: string; sessionId: string; sessionTitle: string; originalText: string;

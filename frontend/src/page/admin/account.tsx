@@ -64,12 +64,12 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
 const ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "All Roles" },
   { value: "Admin", label: "Admin" },
-  { value: "Editor", label: "Lecturer" },
+  { value: "Editor", label: "Lecture" },
   { value: "User", label: "Students" },
 ];
 
 const FULLNAME_REGEX = /^[\p{L}]+(?:\s[\p{L}]+)*$/u;
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/;
 const PHONE_REGEX = /^\d{10}$/;
 const COMMON_PASSWORDS = new Set([
   "password",
@@ -421,7 +421,7 @@ export default function AdminAccountsPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
-  const [, setImportingFile] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -1337,6 +1337,7 @@ export default function AdminAccountsPage() {
               <div className={styles.detailHeader}>
                 <div className={styles.detailAvatar}>
                   {detailUser.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={detailUser.avatarUrl} alt="" />
                   ) : (
                     (detailUser.fullName || detailUser.username || "?")

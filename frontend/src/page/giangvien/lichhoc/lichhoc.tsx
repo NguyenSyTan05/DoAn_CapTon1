@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "@/lib/router-compat";
+import Link from "next/link";
 import { ChevronLeft, ChevronRight, LoaderCircle } from "lucide-react";
 import { useAppLanguage } from "@/lib/language";
-import { fetchSchedule, sessionHref, type ScheduleItem } from "@/services/schedule.service";
+import { fetchSchedule, fetchStudentSchedule, sessionDetailsHref, type ScheduleItem } from "@/services/schedule.service";
 import styles from "./lichhoc.module.css";
 
 type View = "day" | "week" | "month";
@@ -16,7 +16,7 @@ const MAX_HOUR = 20;
 
 const COPY = {
   vi: {
-    title: "Lịch học của tôi",
+    title: "Lịch dạy của tôi",
     subtitle: "Theo dõi buổi học theo ngày, tuần, tháng",
     all: "Tất cả",
     online: "Online",
@@ -33,7 +33,6 @@ const COPY = {
     room: "Phòng",
     mode: "Hình thức",
     instructor: "Giảng viên",
-    enter: "Vào lớp",
     details: "Chi tiết",
     empty: "Không có buổi học nào.",
     loading: "Đang tải lịch học...",
@@ -43,7 +42,7 @@ const COPY = {
     locale: "vi-VN",
   },
   en: {
-    title: "My schedule",
+    title: "My teaching schedule",
     subtitle: "Follow your classes by day, week or month",
     all: "All",
     online: "Online",
@@ -60,7 +59,6 @@ const COPY = {
     room: "Room",
     mode: "Mode",
     instructor: "Instructor",
-    enter: "Enter class",
     details: "Details",
     empty: "No classes scheduled.",
     loading: "Loading schedule...",
@@ -93,10 +91,10 @@ function shiftAnchor(view: View, anchor: Date, direction: 1 | -1) {
   return new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1);
 }
 
-export default function SchedulePage() {
+export default function SchedulePage({ onStudentDetails }: { onStudentDetails?: (item: ScheduleItem) => void } = {}) {
   const language = useAppLanguage();
   const t = COPY[language];
-  const navigate = useNavigate();
+  const student = Boolean(onStudentDetails);
   const [view, setView] = useState<View>("week");
   const [mode, setMode] = useState<Mode>("all");
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
@@ -109,27 +107,28 @@ export default function SchedulePage() {
   const rangeKey = `${range.start.getTime()}-${range.end.getTime()}`;
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const active = () => !controller.signal.aborted;
     const load = () =>
-      fetchSchedule(range.start, range.end)
+      (student ? fetchStudentSchedule(range.start, range.end, controller.signal) : fetchSchedule(range.start, range.end))
         .then((items) => {
-          if (!active) return;
+          if (!active()) return;
           setData({ key: rangeKey, items });
           setFailedKey("");
           setNow(Date.now());
         })
         .catch(() => {
-          if (active) setFailedKey(rangeKey);
+          if (active()) setFailedKey(rangeKey);
         });
     void load();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
     }, REFRESH_INTERVAL_MS);
     return () => {
-      active = false;
+      controller.abort();
       window.clearInterval(timer);
     };
-  }, [range, rangeKey]);
+  }, [range, rangeKey, student]);
 
   const loading = data?.key !== rangeKey && failedKey !== rangeKey;
   const items = useMemo(
@@ -170,18 +169,25 @@ export default function SchedulePage() {
       </span>
     ) : null;
 
-  const enterButton = (item: ScheduleItem) => {
-    const href = sessionHref(item);
-    return href ? (
-      <button
-        type="button"
-        className={styles.enterBtn}
-        aria-label={`${item.sessionStatus === "LIVE" ? t.enter : t.details}: ${item.className}, ${formatTime(item.startsAt)}`}
-        onClick={() => navigate(href)}
-      >
-        {item.sessionStatus === "LIVE" ? t.enter : t.details}
+  const detailsButton = (item: ScheduleItem) => {
+    if (onStudentDetails) return (
+      <button type="button" className={styles.detailsLink} onClick={() => onStudentDetails(item)}
+        aria-label={`${t.details}: ${item.className}, ${formatTime(item.startsAt)}`}>
+        {t.details}
       </button>
-    ) : null;
+    );
+    const href = sessionDetailsHref(item);
+    if (!href) return null;
+    return (
+      <Link
+        href={href}
+        prefetch={false}
+        className={styles.detailsLink}
+        aria-label={`${t.details}: ${item.className}, ${formatTime(item.startsAt)}`}
+      >
+        {t.details}
+      </Link>
+    );
   };
 
   const isPast = (item: ScheduleItem) => new Date(item.endsAt).getTime() < now;
@@ -220,7 +226,7 @@ export default function SchedulePage() {
                   {item.roomName && <p>{t.room}: {item.roomName}</p>}
                   {item.deliveryMode && <p>{t.mode}: {modeBadge(item)}</p>}
                   {item.instructor && <p>{t.instructor}: {item.instructor}</p>}
-                  {enterButton(item)}
+                  {detailsButton(item)}
                 </div>
               </article>
             ))}
@@ -260,7 +266,7 @@ export default function SchedulePage() {
                     <strong>{item.className}</strong>
                     <span className={styles.cardMeta}>{item.classCode}</span>
                     {modeBadge(item)}
-                    {enterButton(item)}
+                    {detailsButton(item)}
                     {item.roomName && <span className={styles.cardMeta}>{item.roomName}</span>}
                   </article>
                 ))}
@@ -307,9 +313,9 @@ export default function SchedulePage() {
   };
 
   return (
-    <section className={styles.page}>
+    <section className={styles.page} data-student={student || undefined}>
       <header className={styles.header}>
-        <h1>{t.title}</h1>
+        <h1>{student ? language === "vi" ? "Lịch học của tôi" : "My class schedule" : t.title}</h1>
         <p>{t.subtitle}</p>
       </header>
 

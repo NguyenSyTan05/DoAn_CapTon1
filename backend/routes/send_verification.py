@@ -1,21 +1,22 @@
+import secrets
 import smtplib
+import time
 
 from flask import Blueprint, current_app, jsonify, request
 
 from account_service import account_email_exists
 from email_utils import is_valid_email_format
 from extensions import db
-from request_limits import request_limit_exceeded
 from verification_service import (
-    EmailValidationServiceError,
     challenge_ttl_seconds,
-    check_challenge_cooldown,
-    create_otp_challenge,
-    generate_number_choices,
-    is_dev_otp_fallback_enabled,
+    EmailValidationServiceError,
+    send_cooldown_seconds,
     send_verification_email,
     validate_email_deliverability,
+    verification_challenges,
+    verification_send_times,
 )
+from request_limits import request_limit_exceeded
 
 send_verification_bp = Blueprint(
     "send_verification", __name__, url_prefix="/auth/verification"
@@ -32,9 +33,9 @@ def send_email_verification():
     email_value = payload.get("email", "")
     if not isinstance(email_value, str):
         return jsonify({"message": "Enter a valid email address."}), 400
-    email = email_value.strip().lower()
-    if not is_valid_email_format(email):
+    if not is_valid_email_format(email_value):
         return jsonify({"message": "Enter a valid email address."}), 400
+    email = email_value.lower()
 
     try:
         if account_email_exists(email):
@@ -53,18 +54,7 @@ def send_email_verification():
         current_app.logger.warning(
             "Email validation provider request failed (%s)", error.code
         )
-        if error.code == "email_validation_configuration_error":
-            message = "Email validation API key is missing or invalid."
-        elif error.code == "email_validation_quota_exceeded":
-            message = "The email validation API quota has been reached."
-        elif error.code == "email_validation_rate_limited":
-            message = "The email validation API request limit was reached. Please retry shortly."
-        else:
-            message = "Could not verify this email right now. Please try again."
-        return jsonify({
-            "code": error.code,
-            "message": message,
-        }), 503
+        email_status = "unknown"
     if email_status == "invalid":
         return jsonify({
             "code": "email_not_found",
@@ -82,14 +72,22 @@ def send_email_verification():
             email,
         )
 
-    retry_after = check_challenge_cooldown(email, "REGISTER")
-    if retry_after > 0:
+    now = time.monotonic()
+    last_sent = verification_send_times.get(email)
+    if last_sent is not None and now - last_sent < send_cooldown_seconds:
+        retry_after = int(send_cooldown_seconds - (now - last_sent))
         return jsonify({
             "message": "Please wait before requesting another verification email.",
             "retryAfter": retry_after,
         }), 429
 
-    code, choices = generate_number_choices()
+    code = secrets.randbelow(201) - 100
+    choices = [code]
+    while len(choices) < 4:
+        choice = secrets.randbelow(201) - 100
+        if choice not in choices:
+            choices.append(choice)
+    secrets.SystemRandom().shuffle(choices)
 
     try:
         send_verification_email(email, code)
@@ -104,18 +102,21 @@ def send_email_verification():
             "message": "Could not send the verification email. Check SMTP configuration and try again.",
         }), 503
 
-    try:
-        challenge_id = create_otp_challenge(email, "REGISTER", code, choices, role="student")
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception("Failed to persist registration verification challenge")
-        return jsonify({"message": "Could not start verification right now. Please try again."}), 500
+    for challenge_id, challenge in list(verification_challenges.items()):
+        if challenge["email"] == email:
+            del verification_challenges[challenge_id]
 
-    resp_body = {
+    challenge_id = secrets.token_urlsafe(32)
+    verification_challenges[challenge_id] = {
+        "email": email,
+        "code": code,
+        "choices": choices,
+        "expires_at": now + challenge_ttl_seconds,
+    }
+    verification_send_times[email] = now
+
+    return jsonify({
         "challengeId": challenge_id,
         "choices": choices,
         "expiresIn": challenge_ttl_seconds,
-    }
-    if is_dev_otp_fallback_enabled():
-        resp_body["devCode"] = code
-    return jsonify(resp_body), 200
+    }), 200

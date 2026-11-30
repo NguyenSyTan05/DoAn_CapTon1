@@ -20,7 +20,8 @@ const getStoredUser = () => {
   }
 };
 
-export default function Header({ user: authenticatedUser }) {
+/** @param {{user?: ReturnType<typeof getStoredUser>, notificationSlot?: import("react").ReactNode, onSearchChange?: (query: string) => void, onLogout?: () => void}} props */
+export default function Header({ user: authenticatedUser, notificationSlot, onSearchChange, onLogout }) {
   const [user] = useState(() => authenticatedUser || getStoredUser());
   const language = useAppLanguage();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -28,11 +29,16 @@ export default function Header({ user: authenticatedUser }) {
   const navigate = useNavigate();
   const isEnglish = language === "en";
   const isLecturer = user?.role === "giang_vien";
-  const hasNotifications = isLecturer || user?.role === "sinh_vien" || user?.role === "student";
+  const isStudent = user?.role === "sinh_vien" || user?.role === "student";
+  const hasNotifications = isLecturer || isStudent;
 
   const displayName =
     user?.full_name || user?.name || user?.email || (isEnglish ? "Account" : "Tài khoản");
   const avatarLetter = displayName.trim().charAt(0).toLocaleUpperCase() || "A";
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -50,6 +56,7 @@ export default function Header({ user: authenticatedUser }) {
   };
 
   const handleLogout = () => {
+    if (onLogout) return onLogout();
     authService.logout();
     navigate("/login", { replace: true });
   };
@@ -58,7 +65,7 @@ export default function Header({ user: authenticatedUser }) {
     <header className="app-header">
       <NextLink
         className="app-header-brand"
-        href={isLecturer ? "/giangvien/dashboard" : "/"}
+        href={isLecturer ? "/giangvien/dashboard" : isStudent ? "/sinhvien" : "/"}
         aria-label="ClassBridge"
       >
         <span className="app-header-brand-mark">
@@ -73,10 +80,10 @@ export default function Header({ user: authenticatedUser }) {
         <span className="app-header-brand-name">ClassBridge</span>
       </NextLink>
 
-      <HeaderSearch role={user?.role} />
+      <HeaderSearch role={user?.role} onQueryChange={onSearchChange} />
 
       <div className="app-header-actions">
-        {hasNotifications && <NotificationBell />}
+        {notificationSlot ?? (hasNotifications && <NotificationBell />)}
         <div
           className="app-header-language"
           role="group"

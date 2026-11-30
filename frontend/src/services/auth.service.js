@@ -14,17 +14,15 @@ const logout = () => {
   localStorage.removeItem("user");
 };
 
-const getCurrentUser = () => {
-  if (typeof window === "undefined") return null;
-  try {
-    return JSON.parse(window.localStorage.getItem("user") || "null");
-  } catch {
-    return null;
-  }
-};
+const getCurrentUser = () => JSON.parse(localStorage.getItem("user") || "null");
 
 const sendRegistrationVerification = async (email) => {
   const res = await api.post("/auth/verification/send", { email });
+  return res.data;
+};
+
+const checkRegistrationEmail = async (email) => {
+  const res = await api.post("/auth/email/check", { email });
   return res.data;
 };
 
@@ -41,58 +39,37 @@ const registerAccount = async (registrationData) => {
   return res.data;
 };
 
-const changePassword = async (currentPassword, newPassword, confirmPassword) => {
-  const res = await api.post("/auth/change-password", {
-    currentPassword,
-    newPassword,
-    confirmPassword,
-  });
-  return res.data;
-};
-
-let pendingResetEmail = "";
-let pendingResetToken = "";
-
 const requestPasswordReset = async (email) => {
-  pendingResetEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-  pendingResetToken = "";
-  const res = await api.post("/auth/password/forgot/send", { email });
+  const res = await api.post("/auth/password/forgot", { email });
   return res.data;
 };
 
 const verifyPasswordReset = async (challengeId, selectedNumber) => {
-  const res = await api.post("/auth/password/forgot/verify", {
+  const res = await api.post("/auth/password/verify", {
     challengeId,
     selectedNumber,
   });
-  if (res.data?.resetToken) {
-    pendingResetToken = res.data.resetToken;
-  }
   return res.data;
 };
 
 const resetPassword = async (challengeId, password, confirmPassword) => {
-  const res = await api.post("/auth/password/forgot/reset", {
-    email: pendingResetEmail,
+  const res = await api.post("/auth/password/reset", {
     challengeId,
-    resetToken: pendingResetToken,
     password,
     confirmPassword,
   });
   return res.data;
 };
 
-const authService = {
+export default {
   login,
   logout,
   getCurrentUser,
+  checkRegistrationEmail,
   sendRegistrationVerification,
   verifyRegistrationCode,
   registerAccount,
-  changePassword,
   requestPasswordReset,
   verifyPasswordReset,
   resetPassword,
 };
-
-export default authService;

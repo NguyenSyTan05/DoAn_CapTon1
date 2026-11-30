@@ -1,36 +1,34 @@
-"""Lịch học và bài kiểm tra của giảng viên.
+"""Lịch học của giảng viên và sinh viên.
 
 GET    /auth/lecturer/schedule?start=&end=&types=CLASS   -> lịch trong khoảng (tối đa 62 ngày)
-GET    /auth/lecturer/assessments                        -> các lịch kiểm tra/thi (QUIZ, EXAM)
-POST   /auth/lecturer/assessments                        -> thêm lịch kiểm tra/thi cho một lớp
-DELETE /auth/lecturer/assessments/<schedule_id>          -> hủy lịch kiểm tra/thi
 """
 
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
-
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, role_required
+from auth_utils import LECTURER_REQUIRED_MESSAGE, LECTURER_ROLE, STUDENT_ROLES, role_required
 from extensions import db
 from routes.giangvien.classroom.classroom import _materialize_existing_recurring_sessions
 from schema_features import has_column
-from user_lookup import current_lecturer_id
+from user_lookup import current_lecturer_id, current_student_id
 
 
 lecturer_schedule_bp = Blueprint(
     "lecturer_schedule", __name__, url_prefix="/auth/lecturer"
 )
+student_schedule_bp = Blueprint("student_schedule", __name__, url_prefix="/auth/student")
 
 VIETNAM_TZ = timezone(timedelta(hours=7))
-SCHEDULE_TYPES = ("CLASS", "QUIZ", "EXAM", "OTHER")
-ASSESSMENT_TYPES = ("QUIZ", "EXAM")
+SCHEDULE_TYPES = ("CLASS", "OTHER")
 MAX_RANGE = timedelta(days=62)
-MAX_ASSESSMENTS = 200
-
-def _select_schedule():
+def _select_schedule(*, student=False):
+    scope = """EXISTS (
+        SELECT 1 FROM class_members cm
+        WHERE cm.class_id = c.class_id AND cm.student_id = CAST(:uid AS uuid)
+          AND cm.status = 'ACTIVE'
+    )""" if student else "c.lecturer_id = CAST(:uid AS uuid)"
     location = "cs.location" if has_column("class_schedules", "location") else "NULL::text"
     return f"""
     SELECT cs.schedule_id::text AS id, cs.schedule_type AS type, cs.title, cs.description,
@@ -42,35 +40,20 @@ def _select_schedule():
     JOIN classes c ON c.class_id = cs.class_id
     JOIN lecturers l ON l.lecturer_id = c.lecturer_id
     LEFT JOIN sessions s ON s.schedule_id = cs.schedule_id
-    WHERE c.lecturer_id = CAST(:uid AS uuid) AND c.status = 'ACTIVE'
+    WHERE {scope} AND c.status = 'ACTIVE'
       AND cs.status <> 'CANCELLED'
 """
 
 
-def _range_sql():
+def _range_sql(*, student=False):
     return text(
-        _select_schedule()
+        _select_schedule(student=student)
         + """
       AND cs.schedule_type IN :types
       AND cs.start_time >= :start AND cs.start_time < :end
     ORDER BY cs.start_time
     """
     ).bindparams(bindparam("types", expanding=True))
-
-
-def _assessments_sql():
-    return text(
-        _select_schedule()
-        + """
-      AND cs.schedule_type IN ('QUIZ', 'EXAM')
-    ORDER BY cs.start_time DESC
-    LIMIT :limit
-    """
-    )
-
-
-def _one_schedule_sql():
-    return text(_select_schedule() + " AND cs.schedule_id = CAST(:schedule_id AS uuid)")
 
 
 def _parse_datetime(value):
@@ -81,13 +64,6 @@ def _parse_datetime(value):
     except ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=VIETNAM_TZ)
-
-
-def _valid_uuid(value):
-    try:
-        return str(UUID(value))
-    except (ValueError, TypeError, AttributeError):
-        return None
 
 
 def _serialize(row):
@@ -143,138 +119,22 @@ def list_schedule():
     return jsonify({"items": [_serialize(row) for row in rows]})
 
 
-@lecturer_schedule_bp.route("/assessments", methods=["GET"])
-@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
-def list_assessments():
+@student_schedule_bp.get("/schedule")
+@role_required(*STUDENT_ROLES, message="Chỉ sinh viên mới xem được lịch học.")
+def list_student_schedule():
+    start = _parse_datetime(request.args.get("start"))
+    end = _parse_datetime(request.args.get("end"))
+    if not start or not end or end <= start or end - start > MAX_RANGE:
+        return jsonify({"message": "Khoảng thời gian không hợp lệ."}), 400
     try:
-        lecturer_id = current_lecturer_id()
-        if not lecturer_id:
-            return jsonify({"message": LECTURER_REQUIRED_MESSAGE}), 403
+        student_id = current_student_id()
+        if not student_id:
+            return jsonify({"message": "Không tìm thấy tài khoản sinh viên."}), 403
         rows = db.session.execute(
-            _assessments_sql(), {"uid": lecturer_id, "limit": MAX_ASSESSMENTS}
+            _range_sql(student=True), {"uid": student_id, "types": ["CLASS"], "start": start, "end": end}
         ).mappings().all()
+        return jsonify({"items": [_serialize(row) for row in rows]})
     except SQLAlchemyError:
         db.session.rollback()
-        current_app.logger.exception("Failed to load assessments")
-        return jsonify({"message": "Không thể tải danh sách bài kiểm tra."}), 500
-
-    return jsonify({"items": [_serialize(row) for row in rows]})
-
-
-@lecturer_schedule_bp.route("/assessments", methods=["POST"])
-@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
-def create_assessment():
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict):
-        return jsonify({"message": "Dữ liệu bài kiểm tra không hợp lệ."}), 400
-
-    class_id = _valid_uuid(body.get("classId"))
-    kind = str(body.get("type", "")).upper()
-    title = body.get("title")
-    room = body.get("roomName") or ""
-    description = body.get("description") or ""
-    start = _parse_datetime(body.get("startAt"))
-    end = _parse_datetime(body.get("endAt"))
-
-    if not class_id:
-        return jsonify({"message": "Vui lòng chọn lớp học."}), 400
-    if kind not in ASSESSMENT_TYPES:
-        return jsonify({"message": "Loại kiểm tra không hợp lệ."}), 400
-    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 200:
-        return jsonify({"message": "Tên bài kiểm tra là bắt buộc và tối đa 200 ký tự."}), 400
-    if not isinstance(room, str) or len(room.strip()) > 100:
-        return jsonify({"message": "Phòng/địa điểm tối đa 100 ký tự."}), 400
-    if not isinstance(description, str):
-        return jsonify({"message": "Mô tả không hợp lệ."}), 400
-    if not start or not end or end <= start:
-        return jsonify({"message": "Giờ kết thúc phải sau giờ bắt đầu."}), 400
-
-    try:
-        lecturer_id = current_lecturer_id()
-        if not lecturer_id:
-            return jsonify({"message": LECTURER_REQUIRED_MESSAGE}), 403
-        owned = db.session.execute(
-            text(
-                """
-                SELECT 1 FROM classes
-                WHERE class_id = CAST(:class_id AS uuid)
-                  AND lecturer_id = CAST(:uid AS uuid) AND status = 'ACTIVE'
-                """
-            ),
-            {"class_id": class_id, "uid": lecturer_id},
-        ).scalar_one_or_none()
-        if not owned:
-            return jsonify({"message": "Không tìm thấy lớp học."}), 404
-
-        schedule_id = db.session.execute(
-            text(
-                """
-                INSERT INTO class_schedules (
-                    class_id, schedule_type, title, description, start_time, end_time,
-                    room_name, status, created_by_lecturer_id
-                )
-                VALUES (
-                    CAST(:class_id AS uuid), :kind, :title, NULLIF(:description, ''),
-                    :start, :end, NULLIF(:room, ''), 'SCHEDULED', CAST(:uid AS uuid)
-                )
-                RETURNING schedule_id::text
-                """
-            ),
-            {
-                "class_id": class_id,
-                "kind": kind,
-                "title": title.strip(),
-                "description": description.strip(),
-                "start": start,
-                "end": end,
-                "room": room.strip(),
-                "uid": lecturer_id,
-            },
-        ).scalar_one()
-        db.session.commit()
-        row = db.session.execute(
-            _one_schedule_sql(), {"uid": lecturer_id, "schedule_id": schedule_id}
-        ).mappings().one()
-    except SQLAlchemyError:
-        db.session.rollback()
-        current_app.logger.exception("Failed to create assessment")
-        return jsonify({"message": "Không thể lưu lịch kiểm tra. Vui lòng thử lại."}), 500
-
-    return jsonify({"item": _serialize(row), "message": "Đã thêm lịch kiểm tra."}), 201
-
-
-@lecturer_schedule_bp.route("/assessments/<schedule_id>", methods=["DELETE"])
-@role_required(LECTURER_ROLE, message=LECTURER_REQUIRED_MESSAGE)
-def cancel_assessment(schedule_id):
-    normalized = _valid_uuid(schedule_id)
-    if not normalized:
-        return jsonify({"message": "Không tìm thấy lịch kiểm tra."}), 404
-
-    try:
-        lecturer_id = current_lecturer_id()
-        if not lecturer_id:
-            return jsonify({"message": LECTURER_REQUIRED_MESSAGE}), 403
-        result = db.session.execute(
-            text(
-                """
-                UPDATE class_schedules cs
-                SET status = 'CANCELLED', updated_at = NOW()
-                FROM classes c
-                WHERE cs.schedule_id = CAST(:schedule_id AS uuid)
-                  AND c.class_id = cs.class_id
-                  AND c.lecturer_id = CAST(:uid AS uuid)
-                  AND cs.schedule_type IN ('QUIZ', 'EXAM')
-                  AND cs.status <> 'CANCELLED'
-                """
-            ),
-            {"schedule_id": normalized, "uid": lecturer_id},
-        )
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        current_app.logger.exception("Failed to cancel assessment")
-        return jsonify({"message": "Không thể hủy lịch kiểm tra."}), 500
-
-    if result.rowcount == 0:
-        return jsonify({"message": "Không tìm thấy lịch kiểm tra."}), 404
-    return jsonify({"message": "Đã hủy lịch kiểm tra."})
+        current_app.logger.exception("Failed to load student schedule")
+        return jsonify({"message": "Không thể tải lịch học."}), 500

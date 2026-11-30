@@ -45,9 +45,9 @@ COMMON_ENTRIES = (
     ),
     _entry(
         ("thong bao", "notification", "chuong"),
-        "Biểu tượng chuông trên header hiển thị số thông báo bạn chưa xem (lớp sắp diễn ra, bài kiểm tra, tin nhắn, "
+        "Biểu tượng chuông trên header hiển thị số thông báo bạn chưa xem (lớp sắp diễn ra, tin nhắn, "
         "cập nhật mới). Bấm vào một thông báo để mở đúng trang liên quan. Danh sách tự cập nhật mỗi phút.",
-        "The bell on the header shows how many notifications you haven't seen (upcoming classes, assessments, messages, "
+        "The bell on the header shows how many notifications you haven't seen (upcoming classes, messages, "
         "updates). Click one to open the related page. The list refreshes every minute.",
     ),
     _entry(
@@ -83,12 +83,6 @@ LECTURER_ENTRIES = (
         (_action("Lịch học", "Schedule", "/giangvien/lichhoc"),),
     ),
     _entry(
-        ("kiem tra", "bai thi", "ky thi", "exam", "assessment"),
-        "Mở “Kiểm tra” để thêm lịch kiểm tra hoặc kỳ thi cho một lớp; sinh viên của lớp sẽ nhận thông báo khi sắp đến giờ.",
-        "Open “Assessments” to add a quiz or exam for a class; its students are notified when it is coming up.",
-        (_action("Kiểm tra", "Assessments", "/giangvien/kiemtra"),),
-    ),
-    _entry(
         ("tao lop", "them lop", "lop moi", "create class", "new class", "add class", "create a class"),
         "Vào “Lớp của tôi”, bấm nút thêm lớp, nhập tên lớp, mã môn và lịch học. Sau đó chia sẻ mã lớp cho sinh viên.",
         "Go to “My Classes”, click add class, enter the class name, course code and schedule, then share the class code with students.",
@@ -116,26 +110,17 @@ LECTURER_ENTRIES = (
         (_action("Tổng quan", "Dashboard", "/giangvien/dashboard"),),
     ),
     _entry(
-        ("cau hoi nhanh", "khao sat", "quick question", "poll", "quiz"),
-        "Trong phiên LIVE, mở “Câu hỏi” để tạo câu hỏi nhanh (trắc nghiệm, đúng/sai, khảo sát...) và xem kết quả ngay.",
-        "During a LIVE session open “Questions” to create quick questions (multiple choice, true/false, poll...) and see results instantly.",
-        (_action("Câu hỏi", "Questions", "/giangvien/question"),),
-    ),
-    _entry(
         ("tra loi", "cau tra loi", "answer", "reply"),
         "Chọn một nhóm câu hỏi và nhập câu trả lời (Việt/Anh); sinh viên liên quan sẽ nhận được câu trả lời. "
-        "Xem lại tại “Câu trả lời”.",
-        "Pick a question group and write your answer (VI/EN); the related students receive it. Review it under “Answers”.",
-        (_action("Câu trả lời", "Answers", "/giangvien/answers"),),
+        "Xem lại tại “Hỏi đáp ẩn danh”.",
+        "Pick a question group and write your answer (VI/EN); the related students receive it. Review it under “Anonymous Q&A”.",
+        (_action("Hỏi đáp ẩn danh", "Anonymous Q&A", "/giangvien/qna"),),
     ),
     _entry(
-        ("bai giang", "tai lieu", "slide", "lecture", "material"),
-        "Bạn có thể tải lên và lưu lại bài giảng cho cả lớp hoặc từng buổi học trong mục “Lớp của tôi” và “Phòng học”.",
-        "You can upload and store lecture materials for a class or session under “My Classes” and “Classroom”.",
-        (
-            _action("Lớp của tôi", "My Classes", "/giangvien/classes"),
-            _action("Lịch học", "Schedule", "/giangvien/lichhoc"),
-        ),
+        ("tong ket", "ban do nhiet", "heatmap", "summary"),
+        "“Tổng kết & Bản đồ nhiệt” cho biết phần bài giảng sinh viên thắc mắc nhiều và tóm tắt từng buổi học.",
+        "“Session Summary & Heatmap” shows which parts of the lecture confused students and summarises each session.",
+        (_action("Tổng kết", "Summary", "/giangvien/summary"),),
     ),
     _entry(
         ("ho so", "cai dat", "tai khoan", "profile", "settings", "account"),
@@ -177,14 +162,9 @@ STUDENT_ENTRIES = (
         "When the lecturer answers you get a bell notification and the answer appears in that session's room.",
     ),
     _entry(
-        ("cau hoi nhanh", "khao sat", "quick question", "poll", "quiz"),
-        "Khi giảng viên đăng câu hỏi nhanh trong buổi LIVE, bạn sẽ nhận thông báo; mở phòng học và chọn đáp án.",
-        "When the lecturer posts a quick question in a LIVE session you'll be notified; open the room and pick your answer.",
-    ),
-    _entry(
-        ("lich hoc", "bai kiem tra", "thi", "schedule", "exam", "test"),
-        "Lớp sắp diễn ra và bài kiểm tra sắp tới được báo ở biểu tượng chuông; danh sách lớp của bạn ở trang chủ.",
-        "Upcoming classes and assessments are announced on the bell; your classes are listed on the home page.",
+        ("lich hoc", "schedule"),
+        "Lớp sắp diễn ra được báo ở biểu tượng chuông. Danh sách lớp của bạn nằm ở trang chủ.",
+        "Upcoming classes are announced on the bell; your classes are listed on the home page.",
         (_action("Trang chủ sinh viên", "Student home", "/sinhvien"),),
     ),
 )

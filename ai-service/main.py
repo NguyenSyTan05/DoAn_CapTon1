@@ -1,9 +1,13 @@
 """
 main.py
 =======
-ClassBridge AI Backend — điểm vào FastAPI: cấu hình CORS (hỗ trợ mạng LAN),
-middleware đo độ trễ `p50/p95/p99`, endpoint `/api/v1/metrics` và gộp tất cả
-các router nghiệp vụ (Live Translate, Q&A, Gom cụm, Slide, RAG Chatbot).
+ClassBridge Unified AI & Cloud Gateway — điểm vào FastAPI:
+- Cấu hình CORS linh hoạt (hỗ trợ localhost, mạng LAN và Vercel/Cloudflare Preview).
+- Gộp đầy đủ các router nghiệp vụ AI (Live Translate, Q&A, Reply Events, Room Audio/Media,
+  Question Clustering, Slides, Translate, RAG Chatbot).
+- Cổng proxy thống nhất chuyển tiếp các route REST của Flask (`/auth/*`, `/giang-vien/*`,
+  `/learning/*`, `/search/*`, `/notifications/*`, `/chatbot/*`, `/health`, `/ready`) về
+  `FLASK_API_URL` (`127.0.0.1:5000`) để chỉ cần mở duy nhất 1 Cloudflare Tunnel trên cổng `8000`.
 """
 
 from __future__ import annotations
@@ -24,16 +28,19 @@ except Exception:
 
 import httpx
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
 
 from core.auth import require_user
 from core.governor import governor
 from core.lifespan import lifespan
 from modules.live_translate.router import router as live_translate_router
+from modules.qa.reply_events import router as reply_events_router
+from modules.qa.room_audio import router as room_audio_router
 from modules.qa.router import router as qa_router
 from modules.question_clustering.router import router as question_clustering_router
 from modules.rag_chatbot.router import router as rag_chatbot_router
+from modules.room_media import router as room_media_router
 from modules.slides.router import router as slides_router
 from modules.translate.router import router as translate_router
 
@@ -57,7 +64,7 @@ allowed_origins = [
 ]
 _allow_lan = os.getenv("AI_ALLOW_LAN_ORIGINS", "1").strip().lower() in ("1", "true", "yes")
 _allow_cloud_preview = (
-    os.getenv("AI_ALLOW_CLOUD_PREVIEW_ORIGINS", "0").strip().lower() in ("1", "true", "yes")
+    os.getenv("AI_ALLOW_CLOUD_PREVIEW_ORIGINS", "1").strip().lower() in ("1", "true", "yes")
 )
 _lan_patterns: list[str] = []
 if _allow_lan:
@@ -93,9 +100,12 @@ async def track_request_latency(request: Request, call_next):
 app.include_router(live_translate_router)
 app.include_router(question_clustering_router)
 app.include_router(qa_router)
+app.include_router(reply_events_router)
+app.include_router(room_audio_router)
 app.include_router(slides_router)
-app.include_router(rag_chatbot_router)
 app.include_router(translate_router)
+app.include_router(room_media_router)
+app.include_router(rag_chatbot_router)
 
 
 @app.get("/")
@@ -118,8 +128,7 @@ async def runtime_metrics(request: Request):
 
 # ---------------------------------------------------------------------------
 # Unified Cloud Gateway Proxy -> Flask Backend (:5000)
-# Cho phép mở duy nhất 1 cổng HTTPS Cloudflare Tunnel (cổng 8000) phục vụ đồng thời
-# cả REST/WebSocket AI (/api/v1/*, /ws/*) lẫn toàn bộ API Flask (/auth/*, /giang-vien/*).
+# (Tuyệt đối KHÔNG proxy /internal/* ra ngoài công cộng)
 # ---------------------------------------------------------------------------
 _HOP_BY_HOP_HEADERS = frozenset(
     {
@@ -214,6 +223,12 @@ async def proxy_auth(request: Request, subpath: str = "") -> Response:
 @app.api_route("/giang-vien/{subpath:path}", methods=_PROXY_METHODS, include_in_schema=False)
 async def proxy_lecturer(request: Request, subpath: str = "") -> Response:
     return await _forward_to_flask(f"giang-vien/{subpath}" if subpath else "giang-vien", request)
+
+
+@app.api_route("/learning", methods=_PROXY_METHODS, include_in_schema=False)
+@app.api_route("/learning/{subpath:path}", methods=_PROXY_METHODS, include_in_schema=False)
+async def proxy_learning(request: Request, subpath: str = "") -> Response:
+    return await _forward_to_flask(f"learning/{subpath}" if subpath else "learning", request)
 
 
 @app.api_route("/search", methods=_PROXY_METHODS, include_in_schema=False)

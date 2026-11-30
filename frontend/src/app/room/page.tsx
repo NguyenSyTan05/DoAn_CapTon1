@@ -1,31 +1,30 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from 'react';
-import Link from 'next/link';
-import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import authService from '../../services/auth.service';
 import { useStudentSession } from '../../page/sinhvien/useStudentSession';
-import Header from '../../components/layout/Header/Header';
-import Message from '../../components/room/Message/Message';
+/*
+import {BookOpen, Captions, MessageSquare, Mic, MicOff, PhoneOff, Volume2, VolumeX} from "lucide-react";
+import RoomDrawer from "@/components/room/RoomDrawer";
+import SessionPolls from "@/components/learning/SessionPolls";
+import useRoomAudio from "@/components/room/useRoomAudio";
+import api from "@/services/api";
 import QAToast from '../../components/room/QAToast/QAToast';
 import Transcript from '../../components/room/Transcript/Transcript';
-import UserParticipant from '../../components/room/UserParticipant/UserParticipant';
-import BottomControls from '../../components/layout/BottomControls/BottomControls';
-import { aiFetch, aiWsUrl, currentSession } from '../../lib/ai';
+import { aiWsUrl, currentSession } from '../../lib/ai';
 
 // react-pdf dùng window/document nên chỉ được tải ở trình duyệt (không render phía server)
 const SlideViewer = dynamic(() => import('../../components/room/SlideViewer/SlideViewer'), { ssr: false });
 const SlideFollower = dynamic(() => import('../../components/room/SlideFollower/SlideFollower'), { ssr: false });
 
-import type { User, ChatMessage, TranScript } from '../../types';
+import type { TranScript } from '../../types';
 import styles from './page.module.css';
-
-export interface QuestionItem {
-  id: string;
-  text: string;
-  timestamp: string;
-}
+*/
+import { aiWsUrl, currentSession } from '../../lib/ai';
+import type { TranScript } from '../../types';
+import LiveClassroomView from './LiveClassroomView';
+import LecturerClassroomView from './LecturerClassroomView';
 
 type SpeechLang = 'auto' | 'vi' | 'en';
 type RoomRole = 'lecturer' | 'student';
@@ -41,43 +40,44 @@ interface HistoryMsg { type: 'history'; items: ResultMsg[] }
 const PENDING = '…';
 
 export default function AIClassroomPage() {
-  const [roomInfo] = useState({
-    title: "Phân tích Kiến trúc Hệ thống Phân tán & AI",
-    createdAt: new Date().toISOString(),
-  });
-
-  const [users] = useState<User[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [questions, setQuestions] = useState<QuestionItem[]>([]);
+/*
+  const [chatOpen, setChatOpen] = useState(false);
+  const [captions,setCaptions] = useState(true);
+  const [micOn,setMicOn] = useState(false);
+  const [micPending,setMicPending] = useState(false);
+  const [audioError,setAudioError] = useState("");
+  const [teacherInfo,setTeacherInfo] = useState<{title:string;status:string}|null>(null);
+*/
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [speechLang, setSpeechLang] = useState<SpeechLang>('vi');
+  const [speechLang, setSpeechLang] = useState<SpeechLang>('auto');
   const router = useRouter();
   // Cùng một giao diện máy tính /room cho cả hai vai trò: giảng viên phát, sinh viên chỉ xem/hỏi
   const [role, setRole] = useState<RoomRole | null>(null);
   const [userName, setUserName] = useState('');
   const student = useStudentSession(sessionId, role === 'student');
+  const [, setAudioError] = useState("");
 
-  // [BUG FIX] `questions` state trước đây luôn khởi tạo rỗng — F5 trang là
-  // state trong RAM mất, nhưng handleSendMessage() vẫn dùng state đó để ghi
-  // đè "room_questions" trong localStorage (setItem, không phải append).
-  // Load lại từ localStorage ngay khi mount để tránh ghi đè nhầm.
+/*
+  const isStudent = role === "student";
+  const live = isStudent ? student.info?.status === "LIVE" : teacherInfo?.status === "live";
+  const audio = useRoomAudio(sessionId, Boolean(live));
+  const mounted = useRef(true);
+
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSessionId(currentSession());
-      setRole(isStudentRole(authService.getCurrentUser()?.role) ? 'student' : 'lecturer');
-      setUserName(authService.getCurrentUser()?.full_name ?? '');
-      try {
-        const saved = localStorage.getItem("room_questions");
-        if (saved) {
-          setQuestions(JSON.parse(saved));
-        }
-      } catch (error) {
-        console.error("Cannot load room questions:", error);
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
+    mounted.current = true;
+    setSessionId(currentSession());
+    setRole(isStudentRole(authService.getCurrentUser()?.role) ? "student" : "lecturer");
+    setUserName(authService.getCurrentUser()?.full_name ?? "");
+    return () => {mounted.current=false;};
+*/
+  useEffect(() => {
+    const user = authService.getCurrentUser();
+    // The room URL is available only in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSessionId(currentSession());
+    setRole(isStudentRole(user?.role) ? 'student' : 'lecturer');
+    setUserName(user?.full_name ?? '');
   }, []);
-
   const [enTrans, setEnTrans] = useState<TranScript[]>([]);
   const [vnTrans, setVnTrans] = useState<TranScript[]>([]);
 
@@ -86,27 +86,16 @@ export default function AIClassroomPage() {
   const isRecordingRef = useRef<boolean>(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
-  const speechLangRef = useRef<SpeechLang>('vi');
+  const speechLangRef = useRef<SpeechLang>('auto');
 
   // ---- Phụ đề song ngữ -------------------------------------------------
   const addLine = (setter: React.Dispatch<React.SetStateAction<TranScript[]>>, id: string, text: string, timestamp: string) =>
-    setter((prev) =>
-      prev.some((l) => l.id === id)
-        ? prev.map((l) => (l.id === id ? { ...l, text, timestamp } : l))
-        : [...prev, { id, speaker: "Giảng viên", text, timestamp }]
-    );
+    setter((prev) => (prev.some((l) => l.id === id) ? prev : [...prev, { id, speaker: "Giảng viên", text, timestamp }]));
   const setLineText = (setter: React.Dispatch<React.SetStateAction<TranScript[]>>, id: string, text: string) =>
     setter((prev) => prev.map((l) => (l.id === id ? { ...l, text } : l)));
 
-  const handleServerMessage = (data: FinalMsg | TranslationMsg | ResultMsg | HistoryMsg | { type: 'clear' }) => {
-    if (data.type === 'clear') {
-      setVnTrans([]);
-      setEnTrans([]);
-      return;
-    }
+  const handleServerMessage = (data: FinalMsg | TranslationMsg | ResultMsg | HistoryMsg) => {
     if (data.type === 'history') {
-      setVnTrans([]);
-      setEnTrans([]);
       data.items.forEach(handleServerMessage);
       return;
     }
@@ -144,33 +133,22 @@ export default function AIClassroomPage() {
   useEffect(() => {
     let isSubscribed = true;
     let ws: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     const base = process.env.NEXT_PUBLIC_WS_URL; // tương thích cấu hình cũ (đã gồm đường dẫn đầy đủ)
     const asStudent = isStudentRole(authService.getCurrentUser()?.role);
+    // Sinh viên chỉ nhận phụ đề (viewer); giảng viên gửi PCM 16 kHz
+    const params = asStudent
+      ? { role: "viewer", progressive: 1 }
+      : { role: "lecturer", fmt: "pcm32", progressive: 1, lang: speechLangRef.current };
 
-    const connect = () => {
+    const connectTimer = setTimeout(() => {
       if (!isSubscribed) return;
-      // Sinh viên chỉ nhận phụ đề (viewer); giảng viên gửi PCM 16 kHz
-      const params = asStudent
-        ? { role: "viewer", progressive: 1 }
-        : { role: "lecturer", fmt: "pcm32", progressive: 1, lang: speechLangRef.current };
-      const token = typeof window !== "undefined" ? window.localStorage.getItem("token") : null;
       const url = base
-        ? `${base}${base.includes('?') ? '&' : '?'}${new URLSearchParams({
-            ...(currentSession() ? { session: currentSession()! } : {}),
-            ...(token ? { token } : {}),
-            ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])),
-          })}`
+        ? `${base}${base.includes('?') ? '&' : '?'}${new URLSearchParams({ ...(currentSession() ? { session: currentSession()! } : {}), ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) })}`
         : aiWsUrl("/api/v1/ws/live-translate", params);
       ws = new WebSocket(url);
 
       ws.onopen = () => {
-        if (isSubscribed) {
-          console.log("🟢 WebSocket Connected");
-          if (!asStudent && ws?.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ action: "set_language", language: speechLangRef.current }));
-          }
-        }
+        if (isSubscribed) console.log("🟢 WebSocket Connected");
       };
 
       ws.onmessage = (event) => {
@@ -182,20 +160,12 @@ export default function AIClassroomPage() {
         }
       };
 
-      ws.onclose = (event) => {
-        if (!isSubscribed || event.code === 1008) return;
-        reconnectTimer = setTimeout(connect, 1500);
-      };
-
       wsRef.current = ws;
-    };
-
-    const connectTimer = setTimeout(connect, 0);
+    }, 0);
 
     return () => {
       isSubscribed = false;
       clearTimeout(connectTimer);
-      if (reconnectTimer) clearTimeout(reconnectTimer);
       stopRecording();
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
         ws.close();
@@ -206,33 +176,16 @@ export default function AIClassroomPage() {
 
   const startRecording = async (): Promise<boolean> => {
     if (isRecordingRef.current) return true;
-    let stream: MediaStream | null = null;
-    let ctx: AudioContext | null = null;
     try {
-      // Bật đầy đủ WebRTC echoCancellation + noiseSuppression + autoGainControl
-      // để khử tiếng xì xào nền trong phòng họp và giữ giọng nói chính xác.
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          sampleRate: { ideal: 16000 },
-        },
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
-      let source: MediaStreamAudioSourceNode;
-      try {
-        ctx = new AudioContext({ sampleRate: 16000 });
-        source = ctx.createMediaStreamSource(stream);
-      } catch {
-        ctx?.close().catch(() => {});
-        ctx = new AudioContext();
-        source = ctx.createMediaStreamSource(stream);
-      }
+      streamRef.current = stream;
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+      await ctx.resume();
       await ctx.audioWorklet.addModule("/pcm-processor.js");
-      if (ctx.state === "suspended") {
-        await ctx.resume();
-      }
+      const source = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, "pcm-processor");
       node.port.onmessage = (event) => {
         if (event.data?.type === "pcm_data" && wsRef.current?.readyState === WebSocket.OPEN) {
@@ -252,10 +205,9 @@ export default function AIClassroomPage() {
       isRecordingRef.current = true;
       return true;
     } catch (err) {
-      stream?.getTracks().forEach((track) => track.stop());
-      ctx?.close().catch(() => {});
       console.error("Lỗi Mic:", err);
-      alert("Không bật được micro. Hãy cho phép trình duyệt dùng micro (biểu tượng ổ khóa cạnh địa chỉ) rồi thử lại.");
+      stopRecording();
+      setAudioError("Chưa bật được mic. Hãy kiểm tra quyền micro của trình duyệt.");
       return false;
     }
   };
@@ -276,44 +228,47 @@ export default function AIClassroomPage() {
     }
   };
 
-  const handleSendMessage = (content: string) => {
-    if (!content.trim()) return;
-    const isoNow = new Date().toISOString();
-
-    const newMessage: ChatMessage = {
-      id: Date.now().toString(),
-      sender: role === 'student' ? "Tôi" : "Tôi (Host)",
-      avatar: "https://i.pravatar.cc/150?u=me",
-      content: content,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    const newQuestion: QuestionItem = {
-      id: `q_${Date.now()}`,
-      text: content.trim(),
-      timestamp: isoNow,
-    };
-
-    setMessages((prev) => [...prev, newMessage]);
-
-    // [GIỮ NGUYÊN — không xoá theo yêu cầu] cache cục bộ cũ, không còn ai
-    // đọc lại (Dashboard giờ lấy dữ liệu chung từ server).
-    const updatedQuestions = [...questions, newQuestion];
-    setQuestions(updatedQuestions);
-    localStorage.setItem("room_questions", JSON.stringify(updatedQuestions));
-
-    // Gửi câu hỏi lên kho chung phía server, gắn đúng phiên học (?session=)
-    aiFetch("/api/v1/questions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newQuestion),
-    }).catch((error) => console.error("Cannot submit question:", error));
-  };
-
-  const dashboardHref = sessionId
-    ? `/dashboard/teacher?session=${encodeURIComponent(sessionId)}`
-    : "/dashboard/teacher";
-
+/*
+  if(!role)return null;
+  if(!sessionId || (isStudent && (student.loading || !student.info)))return <main className={styles.waiting}>
+    <p>{!sessionId?"Hãy chọn một buổi học để vào phòng.":student.error || "Đang vào phòng học…"}</p>
+    <Link href={isStudent?"/sinhvien":"/giangvien/classroom"}>Quay lại danh sách lớp</Link>
+  </main>;
+  const title=isStudent?student.info?.title:teacherInfo?.title;
+  const materialHref=isStudent?"/sinhvien/tai-lieu?session="+sessionId:"/giangvien/classroom/"+sessionId;
+  return <div className={styles.container}>
+    <QAToast/>
+    <header className={styles.roomHeader}><div><span className={styles.brand}>ClassBridge</span><strong>{title || "Phòng học trực tuyến"}</strong></div>
+      <div><span>{userName}</span>{!isStudent&&<><select aria-label="Ngôn ngữ nói" value={speechLang} onChange={e=>changeSpeechLang(e.target.value as SpeechLang)}>
+        <option value="auto">Tự nhận ngôn ngữ</option><option value="vi">Tiếng Việt</option><option value="en">English</option></select>
+        <Link href={"/dashboard/teacher?session="+sessionId} target="_blank">Bảng giảng viên ↗</Link></>}</div>
+    </header>
+    {isStudent && student.info?.status==="SCHEDULED" && <p className={styles.notice}>Phòng chờ · Buổi học chưa bắt đầu.</p>}
+    <main className={styles.mainContent}>
+      <div className={styles.presentation}>
+        <section className={styles.stage} aria-label="Slide đang trình chiếu">
+          {isStudent?<SlideFollower/>:<SlideViewer/>}
+          {live&&<SessionPolls key={sessionId} sessionId={sessionId} stage student={isStudent}/>}
+        </section>
+        {captions&&<div className={styles.captions}><div className={styles.captionTitle}><strong>Phụ đề trực tiếp</strong><Link href={materialHref} target="_blank">Ghi chép buổi học ↗</Link></div>
+          <Transcript enTrans={enTrans} vnTrans={vnTrans}/></div>}
+      </div>
+      {chatOpen&&<RoomDrawer sessionId={sessionId} student={isStudent} live={Boolean(live)} close={()=>setChatOpen(false)}/>}
+    </main>
+    {audioError&&<p className={styles.notice} role="alert">{audioError}</p>}
+    <footer className={styles.controls} aria-label="Điều khiển phòng học">
+      <button onClick={()=>void toggleMic()} disabled={micPending || (!canUseMic&&!micOn)} aria-pressed={micOn}
+        title={canUseMic?"Bật hoặc tắt micro":live?"Đang kết nối âm thanh":"Mic mở khi buổi học bắt đầu"}>
+        {micOn?<Mic/>:<MicOff/>}{micPending?"Đang bật…":micOn?"Tắt mic":"Bật mic"}</button>
+      <button aria-pressed={audio.listening} disabled={!live} onClick={()=>{void audio.toggleListening(!audio.listening).catch(()=>setAudioError("Không mở được loa."));}}>
+        {audio.listening?<Volume2/>:<VolumeX/>}{audio.listening?"Tắt loa":"Bật loa"}</button>
+      <button aria-pressed={captions} onClick={()=>setCaptions(!captions)}><Captions/>Phụ đề</button>
+      <button aria-expanded={chatOpen} aria-controls="room-chat" onClick={()=>setChatOpen(!chatOpen)}><MessageSquare/>Chat</button>
+      <Link href={materialHref} target="_blank"><BookOpen/>Tài liệu</Link>
+      <button className={styles.leave} onClick={()=>router.push(isStudent?"/sinhvien":"/giangvien/classroom/"+sessionId)}><PhoneOff/>Rời lớp</button>
+    </footer>
+  </div>;
+*/
   if (role === null) return null;
 
   const centered = (text: string, color = '#94a3b8', withButton = false) => (
@@ -336,127 +291,17 @@ export default function AIClassroomPage() {
     if (student.loading) return centered('Đang vào lớp học...');
     if (student.error || !student.info) return centered(student.error || 'Không tìm thấy phiên học.', '#fca5a5', true);
 
-    const info = student.info;
-    const isLive = info.status === 'LIVE';
-    const badge =
-      info.status === 'LIVE' ? { text: 'Trực tiếp', color: '#047857' }
-      : info.status === 'SCHEDULED' ? { text: 'Phòng chờ', color: '#b45309' }
-      : { text: info.status === 'ENDED' ? 'Đã kết thúc' : 'Đã hủy', color: '#475569' };
-
-    return (
-      <div className={styles.container}>
-        <QAToast />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0f172a', paddingRight: '20px', gap: 12 }}>
-          <Header roomtitle={`${info.class.name} · ${info.title}`} thoigiantao={info.startedAt ?? roomInfo.createdAt} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span title="Tài khoản đang đăng nhập" style={{ fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 999, whiteSpace: 'nowrap', background: '#2563eb', color: '#fff' }}>Sinh viên: {userName || '—'}</span>
-            <span style={{ fontSize: 12, color: '#94a3b8', whiteSpace: 'nowrap' }}>GV {info.lecturerName}</span>
-            <span style={{ fontSize: 11, background: badge.color, color: '#fff', padding: '2px 10px', borderRadius: 12, fontWeight: 'bold' }}>
-              {badge.text}
-            </span>
-          </div>
-        </div>
-        {!isLive && (
-          <div style={{ background: '#422006', color: '#fcd34d', fontSize: 13, padding: '8px 16px', textAlign: 'center' }}>
-            {info.status === 'SCHEDULED'
-              ? 'Phòng chờ: giảng viên chưa bắt đầu buổi học. Trang sẽ tự cập nhật khi buổi học bắt đầu.'
-              : 'Buổi học này không còn diễn ra.'}
-          </div>
-        )}
-        <main className={styles.mainContent}>
-          <SlideFollower />
-          <Transcript enTrans={enTrans} vnTrans={vnTrans} />
-          <Message message={messages} onSendMessage={handleSendMessage} />
-        </main>
-        <footer className={styles.controlesBtn}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 20px', background: '#0f172a', borderTop: '1px solid #1e293b' }}>
-            <span style={{ fontSize: 12, color: '#94a3b8' }}>
-              Câu hỏi bạn gửi là ẩn danh và được gom nhóm cho giảng viên.
-            </span>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button
-              onClick={() => router.push('/sinhvien')}
-              style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 18px', fontWeight: 600, cursor: 'pointer' }}
-            >
-              Rời lớp
-            </button>
-          </div>
-          </div>
-        </footer>
-      </div>
-    );
+    return <LiveClassroomView key={sessionId} info={student.info} userName={userName} enTrans={enTrans} vnTrans={vnTrans}
+      onExit={() => router.push('/sinhvien')} />;
   }
 
-  // ---------------- Giao diện GIẢNG VIÊN ----------------
-  return (
-    <div className={styles.container}>
-      <QAToast />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0f172a', paddingRight: '20px', gap: 12 }}>
-        <Header roomtitle={roomInfo.title} thoigiantao={roomInfo.createdAt} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span title="Tài khoản đang đăng nhập" style={{ fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 999, whiteSpace: 'nowrap', background: '#7c3aed', color: '#fff' }}>Giảng viên: {userName || '—'}</span>
-          <span style={{ fontSize: 12, color: sessionId ? '#38bdf8' : '#94a3b8', whiteSpace: 'nowrap' }}>
-            {sessionId ? `Phiên: ${sessionId.slice(0, 8)}…` : 'Phòng chung (chưa gắn phiên)'}
-          </span>
-          <select
-            value={speechLang}
-            onChange={(e) => changeSpeechLang(e.target.value as SpeechLang)}
-            aria-label="Ngôn ngữ nói"
-            style={{ background: '#1e293b', color: '#e2e8f0', border: '1px solid #475569', borderRadius: 6, padding: '6px 8px', fontSize: 13 }}
-          >
-            <option value="auto">Tự nhận ngôn ngữ</option>
-            <option value="vi">Tiếng Việt</option>
-            <option value="en">English</option>
-          </select>
-          <Link
-            href={dashboardHref}
-            target="_blank"
-            style={{
-              background: '#2563eb',
-              color: '#fff',
-              padding: '8px 14px',
-              borderRadius: '6px',
-              textDecoration: 'none',
-              fontSize: '13px',
-              fontWeight: 600,
-              whiteSpace: 'nowrap'
-            }}
-          >
-            Mở Dashboard Giảng Viên ↗
-          </Link>
-        </div>
-      </div>
-
-      <UserParticipant users={users} />
-      <main className={styles.mainContent}>
-        <SlideViewer />
-        <Transcript enTrans={enTrans} vnTrans={vnTrans} />
-        <Message message={messages} onSendMessage={handleSendMessage} />
-      </main>
-      <footer className={styles.controlesBtn}>
-        <BottomControls
-          nguoiThamGia={users.length}
-          onMic={handleMicToggle}
-          onMutedAll={() => stopRecording()}
-          onInvited={() => {
-            if (typeof window !== 'undefined') {
-              void navigator.clipboard?.writeText(window.location.href);
-              alert('Đã sao chép liên kết phòng học vào bộ nhớ tạm!');
-            }
-          }}
-          onCam={() =>
-            alert('Phòng AI tối ưu băng thông cho Phụ đề giọng nói & Slide PDF (không phát luồng video camera).')
-          }
-          onEndCall={() => {
-            stopRecording();
-            router.push(
-              sessionId
-                ? `/giangvien/classroom/${encodeURIComponent(sessionId)}`
-                : '/giangvien/classroom',
-            );
-          }}
-        />
-      </footer>
+  const exitLecturerRoom = () => router.push('/giangvien/classroom');
+  if (!sessionId) return <main className="grid min-h-dvh place-items-center bg-slate-950 p-8 text-center text-white">
+    <div><p>H?y ch?n bu?i h?c ?? m? ph?ng gi?ng vi?n.</p>
+      <button className="mt-3 rounded-lg bg-blue-600 px-4 py-2" type="button" onClick={exitLecturerRoom}>V? danh s?ch bu?i h?c</button>
     </div>
-  );
+  </main>;
+
+  return <LecturerClassroomView key={sessionId} sessionId={sessionId} enTrans={enTrans} vnTrans={vnTrans}
+    speechLang={speechLang} onSpeechLang={changeSpeechLang} onMic={handleMicToggle} onExit={exitLecturerRoom} />;
 }

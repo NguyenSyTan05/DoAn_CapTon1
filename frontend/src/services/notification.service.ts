@@ -6,9 +6,7 @@ export type NotificationType =
   | "new_students"
   | "new_feedback"
   | "class_soon"
-  | "exam_soon"
   | "class_live"
-  | "quick_question"
   | "new_answer"
   | "lecturer_message";
 
@@ -21,7 +19,6 @@ export type AppNotification = {
   count?: number;
   title?: string;
   className?: string;
-  assessmentType?: "QUIZ" | "EXAM" | null;
 };
 
 export async function fetchNotifications(): Promise<AppNotification[]> {

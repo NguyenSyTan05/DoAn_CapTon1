@@ -131,7 +131,7 @@ def list_session_chat(session_id):
                     sc.sender_role AS "senderRole",
                     ss.student_id::text AS student_id,
                     COALESCE(st.full_name, lt.full_name) AS "senderName",
-                    COALESCE(st.email, lt.email) AS "senderEmail",
+                    st.email AS "senderEmail",
                     sc.lecturer_id::text AS lecturer_id
                 FROM session_chats sc
                 LEFT JOIN student_sessions ss
