@@ -41,6 +41,7 @@ interface HistoryMsg {
 }
 
 const PENDING = "…";
+const MAX_LIVE_LINES = 300; // Giữ giao diện mượt suốt >2h giảng liên tục (toàn bộ lịch sử vẫn lưu đủ vào DB)
 
 export default function AIClassroomPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -63,10 +64,14 @@ export default function AIClassroomPage() {
   const streamRef = useRef<MediaStream | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const pendingPcmRef = useRef<ArrayBuffer[]>([]);
+  const lastServerActivityRef = useRef<number>(Date.now());
   const isRecordingRef = useRef<boolean>(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
   const speechLangRef = useRef<SpeechLang>("auto");
+
+  const trimLines = (list: TranScript[]) =>
+    list.length > MAX_LIVE_LINES ? list.slice(list.length - MAX_LIVE_LINES) : list;
 
   const addLine = (
     setter: React.Dispatch<React.SetStateAction<TranScript[]>>,
@@ -77,7 +82,7 @@ export default function AIClassroomPage() {
     setter((prev) =>
       prev.some((l) => l.id === id)
         ? prev.map((l) => (l.id === id ? { ...l, text, timestamp } : l))
-        : [...prev, { id, speaker: "Giảng viên", text, timestamp }],
+        : trimLines([...prev, { id, speaker: "Giảng viên", text, timestamp }]),
     );
 
   const setLineText = (
@@ -89,7 +94,7 @@ export default function AIClassroomPage() {
     setter((prev) =>
       prev.some((l) => l.id === id)
         ? prev.map((l) => (l.id === id ? { ...l, text } : l))
-        : [...prev, { id, speaker: "Giảng viên", text, timestamp }],
+        : trimLines([...prev, { id, speaker: "Giảng viên", text, timestamp }]),
     );
 
   const handleServerMessage = (data: FinalMsg | TranslationMsg | ResultMsg | HistoryMsg) => {
@@ -157,6 +162,7 @@ export default function AIClassroomPage() {
 
       ws.onopen = () => {
         if (!isSubscribed || ws?.readyState !== WebSocket.OPEN) return;
+        lastServerActivityRef.current = Date.now();
         if (!asStudent) {
           ws.send(JSON.stringify({ action: "set_language", language: speechLangRef.current }));
           while (pendingPcmRef.current.length > 0 && ws.readyState === WebSocket.OPEN) {
@@ -167,15 +173,23 @@ export default function AIClassroomPage() {
         if (pingTimer) clearInterval(pingTimer);
         pingTimer = setInterval(() => {
           if (ws?.readyState === WebSocket.OPEN) {
+            if (Date.now() - lastServerActivityRef.current > 55000) {
+              // Kết nối treo ngầm qua NAT/Tunnel -> đóng chủ động để tự nối lại trong 600ms
+              ws.close();
+              return;
+            }
             ws.send(JSON.stringify({ action: "ping" }));
           }
-        }, 25000);
+        }, 20000);
       };
 
       ws.onmessage = (event) => {
         if (!isSubscribed) return;
+        lastServerActivityRef.current = Date.now();
         try {
-          handleServerMessage(JSON.parse(event.data));
+          const parsed = JSON.parse(event.data);
+          if (parsed?.type === "pong" || parsed?.type === "language_changed") return;
+          handleServerMessage(parsed);
         } catch (err) {
           console.warn("Lỗi phân tích WebSocket:", err);
         }
@@ -242,7 +256,7 @@ export default function AIClassroomPage() {
         if (socket?.readyState === WebSocket.OPEN) {
           socket.send(event.data.buffer);
         } else if (isRecordingRef.current) {
-          if (pendingPcmRef.current.length >= 60) {
+          if (pendingPcmRef.current.length >= 100) {
             pendingPcmRef.current.shift();
           }
           pendingPcmRef.current.push(event.data.buffer);

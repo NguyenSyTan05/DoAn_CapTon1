@@ -411,16 +411,16 @@ class WhisperEngine:
         )[0]
 
         raw_tokens = [t for t in gen.sequences_ids[0] if t < tok.eot]
-        text = tok.decode(raw_tokens).strip()
-        if not text:
-            return None
-
         seq_len = max(1, len(gen.sequences_ids[0]))
-        # CTranslate2 trả logprob đã chia theo length_penalty=1.0 (tức trung bình mỗi token)
         avg_lp = float(gen.scores[0]) if gen.scores else 0.0
         if avg_lp < -5.0:
             avg_lp = avg_lp / seq_len
         nsp = float(getattr(gen, "no_speech_prob", 0.0) or 0.0)
+        del enc_out, gen
+
+        text = tok.decode(raw_tokens).strip()
+        if not text:
+            return None
         cr = float(get_compression_ratio(text))
 
         if nsp >= 0.92 or cr > 2.6 or avg_lp < _min_logprob() or (nsp >= 0.82 and avg_lp < -0.95):

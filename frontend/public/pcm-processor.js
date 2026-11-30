@@ -28,12 +28,20 @@ function createLowpassBiquad(fc, fs, Q) {
 }
 
 function processBiquad(bq, x) {
-  const y =
+  let y =
     bq.b0 * x +
     bq.b1 * bq.x1 +
     bq.b2 * bq.x2 -
     bq.a1 * bq.y1 -
     bq.a2 * bq.y2;
+  if (!Number.isFinite(y)) {
+    bq.x1 = 0.0;
+    bq.x2 = 0.0;
+    bq.y1 = 0.0;
+    bq.y2 = 0.0;
+    return 0.0;
+  }
+  if (Math.abs(y) < 1e-20) y = 0.0;
   bq.x2 = bq.x1;
   bq.x1 = x;
   bq.y2 = bq.y1;

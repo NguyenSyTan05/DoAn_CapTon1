@@ -7,7 +7,6 @@ from werkzeug.security import check_password_hash
 
 from email_utils import is_valid_email_format
 from extensions import db
-from request_limits import request_limit_exceeded
 
 
 login_bp = Blueprint("login", __name__, url_prefix="/auth")
@@ -82,9 +81,6 @@ def _record_audit_event(action, description, actor_role, actor_email, *, admin_i
 
 @login_bp.route("/login", methods=["POST"])
 def login():
-    if request_limit_exceeded(("login", request.remote_addr), 10, 900):
-        return jsonify({"message": "Too many login attempts. Please try again later."}), 429
-
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({"message": "Invalid login request."}), 400

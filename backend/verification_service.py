@@ -13,7 +13,7 @@ from flask import current_app
 verification_challenges = {}
 verification_send_times = {}
 challenge_ttl_seconds = 300
-send_cooldown_seconds = 60
+send_cooldown_seconds = 3
 email_validation_cache = {}
 email_validation_cache_ttl_seconds = 300
 

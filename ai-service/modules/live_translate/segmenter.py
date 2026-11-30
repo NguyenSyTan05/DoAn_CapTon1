@@ -102,6 +102,9 @@ class UtteranceSegmenter:
         centered = frame.astype(np.float64) - float(np.mean(frame))
         if _SEG_HP_SOS is not None and sosfilt is not None and self._hp_zi is not None:
             filtered, self._hp_zi = sosfilt(_SEG_HP_SOS, centered, zi=self._hp_zi)
+            if not np.all(np.isfinite(self._hp_zi)):
+                self._hp_zi.fill(0.0)
+                return float(np.sqrt(np.mean(centered * centered)))
             return float(np.sqrt(np.mean(filtered * filtered)))
         return float(np.sqrt(np.mean(centered * centered)))
 
@@ -110,7 +113,7 @@ class UtteranceSegmenter:
 
         # Trạng thái nghỉ: theo dõi ồn nền thích nghi, giữ 300 ms pre-roll bảo toàn đầu câu
         if not self._frames:
-            self._noise_floor = min(0.020, max(0.003, 0.95 * self._noise_floor + 0.05 * rms))
+            self._noise_floor = min(0.015, max(0.003, 0.95 * self._noise_floor + 0.05 * rms))
             if rms < max(0.0075, self._noise_floor * 1.55):
                 self._pre_roll.append((frame.copy(), rms))
                 if len(self._pre_roll) > self.pre_roll_frames:
@@ -122,7 +125,9 @@ class UtteranceSegmenter:
             self._speech, self._silence = 1, 0
             return None
 
-        # Đang gom câu
+        # Đang gom câu (vẫn cho phép _noise_floor hạ mượt nếu phòng yên lặng dần trong buổi giảng dài)
+        if rms < self._noise_floor:
+            self._noise_floor = max(0.003, 0.97 * self._noise_floor + 0.03 * rms)
         self._frames.append(frame.copy())
         self._energies.append(rms)
         sustain_th = max(0.005, self._noise_floor * 1.12)

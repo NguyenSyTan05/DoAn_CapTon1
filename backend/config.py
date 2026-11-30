@@ -64,6 +64,6 @@ class Config:
     SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
     EMAIL_VALIDATION_API_KEY = os.getenv("EMAIL_VALIDATION_API_KEY")
     # Thời hạn access token theo vai trò (giờ). Cùng một SECRET_KEY ký cho mọi vai trò.
-    ADMIN_TOKEN_HOURS = _token_hours("ADMIN_TOKEN_HOURS", 1)
-    LECTURER_TOKEN_HOURS = _token_hours("LECTURER_TOKEN_HOURS", 8)
-    STUDENT_TOKEN_HOURS = _token_hours("STUDENT_TOKEN_HOURS", 4)
+    ADMIN_TOKEN_HOURS = _token_hours("ADMIN_TOKEN_HOURS", 12)
+    LECTURER_TOKEN_HOURS = _token_hours("LECTURER_TOKEN_HOURS", 12)
+    STUDENT_TOKEN_HOURS = _token_hours("STUDENT_TOKEN_HOURS", 12)
