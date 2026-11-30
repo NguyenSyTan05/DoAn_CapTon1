@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useAppLanguage } from "@/lib/language";
-import { studentJoinPath } from "@/lib/class-join";
+import { studentJoinUrl } from "@/lib/class-join";
 import api from "../../../services/api";
 import styles from "./classroom.module.css";
 
@@ -318,7 +318,7 @@ export default function ClassroomPage() {
 
   const showQr = (card: ClassroomCard) => {
     setQrCard(card);
-    setQrUrl(window.location.origin + studentJoinPath(card.classCode));
+    setQrUrl(studentJoinUrl(card.classCode, window.location.origin));
   };
 
   return (

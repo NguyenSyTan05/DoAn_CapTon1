@@ -130,8 +130,17 @@ def join_class_by_code():
     code = body.get("code") if isinstance(body, dict) else None
     if not isinstance(code, str) or not code.strip():
         return jsonify({"message": "Vui lòng nhập mã lớp."}), 400
-    code = code.strip().upper()
-    if len(code) > MAX_CODE_LENGTH:
+    code = code.strip()
+    if code.lower().startswith(("http://", "https://", "/")):
+        from urllib.parse import parse_qs
+
+        parsed = urlsplit(code)
+        qs = parse_qs(parsed.query)
+        code = (
+            (qs.get("join") or qs.get("code") or qs.get("classCode") or [""])[0]
+        ).strip()
+    code = code.upper()
+    if not code or len(code) > MAX_CODE_LENGTH:
         return jsonify({"message": "Mã lớp không hợp lệ."}), 400
 
     # Giữ thứ tự cũ: kiểm tra dữ liệu đầu vào trước, rồi mới kiểm tra vai trò.
@@ -150,7 +159,7 @@ def join_class_by_code():
                        l.full_name AS lecturer_name
                 FROM classes c
                 JOIN lecturers l ON l.lecturer_id = c.lecturer_id
-                WHERE upper(c.class_code) = :code AND c.status = 'ACTIVE'
+                WHERE upper(btrim(c.class_code)) = :code AND c.status = 'ACTIVE'
                 """
             ),
             {"code": code},

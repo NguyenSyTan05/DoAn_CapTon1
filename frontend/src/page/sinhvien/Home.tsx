@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import { useNavigate } from "@/lib/router-compat";
-import { classJoinCode } from "@/lib/class-join";
+import { classJoinCode, extractClassJoinCode } from "@/lib/class-join";
 import {
   X,
   CameraIcon,
@@ -89,8 +89,8 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
     };
   }, [loadClasses, showMyClasses, membershipVersion]);
 
-  const handleJoinByCode = async () => {
-    const code = classCodeInput.trim();
+  const submitJoinCode = useCallback(async (rawInput: string) => {
+    const code = extractClassJoinCode(rawInput) ?? rawInput.trim();
     if (!code || joining) return;
     setJoining(true);
     setJoinError("");
@@ -106,6 +106,10 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
     } finally {
       setJoining(false);
     }
+  }, [joining]);
+
+  const handleJoinByCode = async () => {
+    await submitJoinCode(classCodeInput);
   };
 
   const handleLogout = async () => {
@@ -124,23 +128,14 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
   };
 
   const fillScannedCode = useCallback((raw: string) => {
-    const value = raw.trim();
-    let code = value;
-    if (/^https?:\/\//i.test(value)) {
-      try {
-        const url = new URL(value);
-        if (url.origin !== window.location.origin) return false;
-        code = classJoinCode(url.search) ?? url.searchParams.get("code") ?? url.searchParams.get("classCode") ?? "";
-      } catch {
-        return false;
-      }
-    }
-    if (!/^[\p{L}\p{N}_-]{1,30}$/u.test(code)) return false;
+    const code = extractClassJoinCode(raw);
+    if (!code) return false;
     setClassCodeInput(code.toUpperCase());
     setJoinError("");
     setJoinScreen("enterCode");
+    void submitJoinCode(code);
     return true;
-  }, []);
+  }, [submitJoinCode]);
 
   const joinDialog = useRef<HTMLDialogElement>(null);
   const joinMenu = useRef<HTMLDetailsElement>(null);
@@ -219,9 +214,15 @@ export default function StudentHome({ showMyClasses = false, showSchedulePage = 
                 <p>{language === "vi" ? "Dùng mã tham gia do giảng viên cung cấp." : "Use the join code provided by your lecturer."}</p>
                 <label className={styles.selectField}>
                   <Hash size={16} aria-hidden="true" />
-                  <input className={styles.selectFieldInput} maxLength={30} value={classCodeInput}
+                  <input className={styles.selectFieldInput} maxLength={240} value={classCodeInput}
+                    placeholder={language === "vi" ? "VD: CS101-12741D33 hoặc dán link tham gia" : "e.g. CS101-12741D33 or paste join link"}
                     aria-label={language === "vi" ? "Mã lớp" : "Class code"}
-                    onChange={(event) => { setClassCodeInput(event.target.value.toUpperCase()); setJoinError(""); }} />
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      const extracted = /^https?:\/\//i.test(raw.trim()) ? extractClassJoinCode(raw) : null;
+                      setClassCodeInput(extracted ? extracted.toUpperCase() : raw.toUpperCase());
+                      setJoinError("");
+                    }} />
                 </label>
                 {joinError && <p className={styles.errorText} role="alert">{language === "vi" ? joinError : "Could not join the class. Check the code and try again."}</p>}
                 <div className={styles.modalActions}>

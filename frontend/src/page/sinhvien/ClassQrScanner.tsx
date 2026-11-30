@@ -5,15 +5,46 @@ import jsQR from "jsqr";
 import { Camera, ImageUp, SwitchCamera } from "lucide-react";
 import styles from "./studentDashboard.module.css";
 
-function readQr(source: HTMLVideoElement | ImageBitmap, width: number, height: number, canvas: HTMLCanvasElement) {
-  const scale = Math.min(1, 1000 / Math.max(width, height));
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
+type BarcodeDetectorLike = {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+};
+
+function getNativeQrDetector(): BarcodeDetectorLike | null {
+  if (typeof window === "undefined" || !("BarcodeDetector" in window)) return null;
+  try {
+    const Detector = (window as unknown as {
+      BarcodeDetector: new (options: { formats: string[] }) => BarcodeDetectorLike;
+    }).BarcodeDetector;
+    return new Detector({ formats: ["qr_code"] });
+  } catch {
+    return null;
+  }
+}
+
+function readQrWithJsQr(
+  source: HTMLVideoElement | ImageBitmap,
+  width: number,
+  height: number,
+  canvas: HTMLCanvasElement,
+  maxDimension = 1400,
+  padRatio = 0,
+): string | null {
+  if (!width || !height) return null;
+  const scale = Math.min(1, maxDimension / Math.max(width, height));
+  const drawW = Math.max(1, Math.round(width * scale));
+  const drawH = Math.max(1, Math.round(height * scale));
+  const pad = Math.round(Math.max(drawW, drawH) * padRatio);
+  canvas.width = drawW + pad * 2;
+  canvas.height = drawH + pad * 2;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(source, pad, pad, drawW, drawH);
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  return jsQR(pixels.data, pixels.width, pixels.height)?.data ?? null;
+  return jsQR(pixels.data, pixels.width, pixels.height, {
+    inversionAttempts: "attemptBoth",
+  })?.data ?? null;
 }
 
 export default function ClassQrScanner({ language, onCode }: {
@@ -34,10 +65,15 @@ export default function ClassQrScanner({ language, onCode }: {
     let timer: number | undefined;
     const preview = video.current;
     const canvas = document.createElement("canvas");
+    const nativeDetector = getNativeQrDetector();
     let lastValue: string | null = null;
+    let detecting = false;
 
     const start = async () => {
       try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error("Camera API unavailable");
+        }
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: { facingMode: facing ? { exact: facing } : { ideal: "environment" } },
@@ -49,12 +85,28 @@ export default function ClassQrScanner({ language, onCode }: {
         preview.srcObject = stream;
         await preview.play();
         if (cancelled) return;
-        timer = window.setInterval(() => {
-          if (!preview.videoWidth) return;
-          const value = readQr(preview, preview.videoWidth, preview.videoHeight, canvas);
-          if (!value || value === lastValue) return;
-          lastValue = value;
-          if (!onCode(value)) setProblem("code");
+        timer = window.setInterval(async () => {
+          if (detecting || !preview.videoWidth) return;
+          detecting = true;
+          try {
+            let value: string | null = null;
+            if (nativeDetector) {
+              try {
+                const hits = await nativeDetector.detect(preview);
+                value = hits.find(hit => hit.rawValue)?.rawValue ?? null;
+              } catch {
+                /* fallback to jsQR */
+              }
+            }
+            if (!value) {
+              value = readQrWithJsQr(preview, preview.videoWidth, preview.videoHeight, canvas, 1200, 0);
+            }
+            if (!value || value === lastValue || cancelled) return;
+            lastValue = value;
+            if (!onCode(value)) setProblem("code");
+          } finally {
+            detecting = false;
+          }
         }, 250);
       } catch {
         if (!cancelled) {
@@ -77,7 +129,23 @@ export default function ClassQrScanner({ language, onCode }: {
     let bitmap: ImageBitmap | undefined;
     try {
       bitmap = await createImageBitmap(file);
-      const value = readQr(bitmap, bitmap.width, bitmap.height, document.createElement("canvas"));
+      const canvas = document.createElement("canvas");
+      const nativeDetector = getNativeQrDetector();
+      let value: string | null = null;
+      if (nativeDetector) {
+        try {
+          const hits = await nativeDetector.detect(bitmap);
+          value = hits.find(hit => hit.rawValue)?.rawValue ?? null;
+        } catch {
+          /* fallback to jsQR */
+        }
+      }
+      if (!value) {
+        value =
+          readQrWithJsQr(bitmap, bitmap.width, bitmap.height, canvas, 1800, 0) ??
+          readQrWithJsQr(bitmap, bitmap.width, bitmap.height, canvas, 1800, 0.08) ??
+          readQrWithJsQr(bitmap, bitmap.width, bitmap.height, canvas, 1000, 0.08);
+      }
       if (!value) setProblem("image");
       else if (!onCode(value)) setProblem("code");
     } catch {

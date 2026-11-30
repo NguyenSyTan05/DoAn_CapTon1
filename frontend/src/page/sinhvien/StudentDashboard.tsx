@@ -422,6 +422,7 @@ export default function StudentDashboard({
             </div>
             <div className={styles.joinAction}>{joinActions(language)}</div>
           </div>}
+          {showMyClasses && joinNotice && <p role="status">{t("Đã tham gia lớp", "Joined class")} {joinNotice}</p>}
           {!showQAPage && !showMyClasses && !showSchedulePage && !showKeywords && !materialFilter && <div className={styles.intro}>
             <div>
               <h1>{t("Tham gia lớp học", "Join a class")}</h1>

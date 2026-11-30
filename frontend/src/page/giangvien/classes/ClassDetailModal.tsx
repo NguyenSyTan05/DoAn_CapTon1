@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { LogIn, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
-import { studentJoinPath } from "@/lib/class-join";
+import { studentJoinUrl } from "@/lib/class-join";
 import { getLecturerClassDetail, uploadClassMaterial, type LecturerClassDetail } from "@/services/class-timetable.service";
 import { useAppLanguage, type AppLanguage } from "@/lib/language";
 import LessonMaterials from "@/components/learning/LessonMaterials";
@@ -329,7 +329,7 @@ export default function ClassDetailModal({ classId, studentCount, onClose, onSav
   } | null>(null);
   const [uploadTarget, setUploadTarget] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const joinUrl = detail && origin ? `${origin}${studentJoinPath(detail.class.classCode)}` : "";
+  const joinUrl = detail && origin ? studentJoinUrl(detail.class.classCode, origin) : "";
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
